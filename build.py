@@ -92,8 +92,9 @@ def build_abi(abi, ndk_path, clean=False):
         return False
 
     # Copy library to zygisk directory
+    # Zygisk requires flat naming: zygisk/<abi>.so (NOT zygisk/<abi>/libSVPatch.so)
     lib_src = build_abi_dir / "libSVPatch.so"
-    lib_dst = ZYGISK_DIR / abi / "libSVPatch.so"
+    lib_dst = ZYGISK_DIR / f"{abi}.so"
     lib_dst.parent.mkdir(parents=True, exist_ok=True)
 
     if lib_src.exists():
@@ -140,12 +141,30 @@ def create_module_zip():
     # Create zip
     import zipfile
     with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
+        # Add META-INF (required for Magisk/KernelSU/APatch install)
+        meta_dir = ROOT_DIR / "META-INF"
+        for file_path in sorted(meta_dir.rglob("*")):
+            if file_path.is_file():
+                rel_path = file_path.relative_to(ROOT_DIR)
+                zf.write(file_path, str(rel_path))
         # Add module.prop
         zf.write(module_prop, "module.prop")
         # Add customize.sh
         zf.write(ROOT_DIR / "customize.sh", "customize.sh")
-        # Add scripts
-        for script in ["web_ui.sh", "service.sh", "open_ui.sh"]:
+        # Add default config
+        config_path = MODULE_DIR / "config.json"
+        if config_path.exists():
+            zf.write(config_path, "config.json")
+        else:
+            print("Warning: config.json not found")
+        # Add service.sh at module root (Magisk/KSU auto-run $MODDIR/service.sh)
+        service_sh = MODULE_DIR / "scripts" / "service.sh"
+        if service_sh.exists():
+            zf.write(service_sh, "service.sh")
+        else:
+            print("Warning: service.sh not found")
+        # Add helper scripts
+        for script in ["web_ui.sh", "open_ui.sh"]:
             script_path = MODULE_DIR / "scripts" / script
             if script_path.exists():
                 zf.write(script_path, f"scripts/{script}")
@@ -160,13 +179,21 @@ def create_module_zip():
                     zf.write(file_path, str(rel_path))
         else:
             print("Warning: webroot directory not found")
-        # Add zygisk libraries
+        # Add zygisk libraries (flat <abi>.so layout per Zygisk guidelines)
+        missing_libs = []
         for abi in ABIS:
-            lib_path = ZYGISK_DIR / abi / "libSVPatch.so"
+            lib_path = ZYGISK_DIR / f"{abi}.so"
             if lib_path.exists():
-                zf.write(lib_path, f"zygisk/{abi}/libSVPatch.so")
+                zf.write(lib_path, f"zygisk/{abi}.so")
             else:
                 print(f"Warning: Missing library for {abi}")
+                missing_libs.append(abi)
+
+    if missing_libs:
+        zip_path.unlink()
+        print(f"Error: Module ZIP not created - missing libraries: {', '.join(missing_libs)}")
+        print("Run 'python3 build.py build' first to compile all ABIs.")
+        return False
 
     print(f"Created: {zip_path}")
     return True

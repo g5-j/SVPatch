@@ -45,7 +45,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: libSVPatch-${{ matrix.abi }}
-          path: zygisk/${{ matrix.abi }}/libSVPatch.so
+          path: zygisk/${{ matrix.abi }}.so
           retention-days: 30
 
   package:
@@ -62,16 +62,14 @@ jobs:
         with:
           path: zygisk
           pattern: libSVPatch-*
-          merge-multiple: true
 
       - name: Reorganize libraries
         run: |
-          mkdir -p zygisk/arm64-v8a zygisk/armeabi-v7a zygisk/x86 zygisk/x86_64
-          mv libSVPatch-arm64-v8a/libSVPatch.so zygisk/arm64-v8a/ 2>/dev/null || true
-          mv libSVPatch-armeabi-v7a/libSVPatch.so zygisk/armeabi-v7a/ 2>/dev/null || true
-          mv libSVPatch-x86/libSVPatch.so zygisk/x86/ 2>/dev/null || true
-          mv libSVPatch-x86_64/libSVPatch.so zygisk/x86_64/ 2>/dev/null || true
-          ls -la zygisk/*/
+          mv zygisk/libSVPatch-arm64-v8a/arm64-v8a.so zygisk/arm64-v8a.so
+          mv zygisk/libSVPatch-armeabi-v7a/armeabi-v7a.so zygisk/armeabi-v7a.so
+          mv zygisk/libSVPatch-x86/x86.so zygisk/x86.so
+          mv zygisk/libSVPatch-x86_64/x86_64.so zygisk/x86_64.so
+          ls -la zygisk/
 
       - name: Create module ZIP
         run: |

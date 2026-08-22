@@ -20,10 +20,13 @@ if [ "$MAGISK_VER_CODE" -lt 27000 ]; then
 fi
 
 # Check Zygisk
-if [ "$ZYGISK_ENABLED" != "true" ]; then
-    ui_print "! Zygisk is not enabled"
-    ui_print "! Please enable Zygisk in Magisk settings and reboot"
-    abort "! Zygisk required"
+# Per Magisk docs, ZYGISK_ENABLED=1 is set at boot time; it is usually
+# absent during installation, so warn instead of aborting.
+if [ "$ZYGISK_ENABLED" = "1" ]; then
+    ui_print "- Zygisk detected"
+else
+    ui_print "! WARNING: Zygisk does not appear to be enabled"
+    ui_print "! Enable Zygisk in Magisk settings if the module does not work"
 fi
 
 ui_print "- Installing $MODNAME..."
@@ -44,18 +47,12 @@ if [ ! -f "$CONFIG_FILE" ]; then
 EOF
 fi
 
-# Copy web UI files (KernelSU WebUI - webroot/)
+# Copy web UI files (KernelSU WebUI - webroot/ is already in place from the ZIP)
 ui_print "- Installing KernelSU WebUI..."
 mkdir -p "$MODPATH/webroot"
-# Copy from module's webroot (already included in zip)
-if [ -d "$MODPATH/../webroot" ]; then
-    cp -r "$MODPATH/../webroot/"* "$MODPATH/webroot/" 2>/dev/null || true
-fi
 
-# Copy scripts (KernelSU compatibility)
+# Helper scripts are already in $MODPATH/scripts from the ZIP
 mkdir -p "$MODPATH/scripts"
-cp "$MODPATH/../scripts/open_ui.sh" "$MODPATH/scripts/" 2>/dev/null || true
-chmod +x "$MODPATH/scripts/open_ui.sh"
 
 ui_print "- Module installed successfully"
 ui_print " "

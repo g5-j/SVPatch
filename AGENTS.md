@@ -100,7 +100,8 @@ Edit `/data/adb/modules/svpatch/config.json` and reboot:
 - **Linker errors:** LSPlant/Dobby symbols are resolved at runtime; do not link `-lzygisk`
 - **API level mismatches:** Always check `hooks.h` for version constants before implementing new hooks
 - **Gradle not used for native builds:** The `build.gradle.kts` files exist but native compilation is handled by `build.py` + CMake directly
-- **Module ZIP packaging:** Must include `module.prop`, `customize.sh`, scripts, `webroot/`, and `zygisk/<abi>/libSVPatch.so`
+- **Module ZIP packaging:** Must include `META-INF/com/google/android/{update-binary,updater-script}` (official `module_installer.sh` + `#MAGISK`), `module.prop`, `customize.sh`, `config.json`, `service.sh` at zip root, `scripts/`, `webroot/`, and **flat** `zygisk/<abi>.so` files (official Zygisk layout — NOT `zygisk/<abi>/libSVPatch.so`). CMake must emit `libSVPatch.so` (`PREFIX "lib"`); build.py renames to `<abi>.so`. Never ship a zip with missing ABIs — `build.py zip` fails on purpose
+- **ZYGISK_ENABLED check:** Value is `1` per Magisk docs, and it is absent during installation (set at boot) — customize.sh warns, never aborts
 
 ## File Locations
 
