@@ -38,12 +38,13 @@ def run_cmd(cmd, cwd=None, env=None):
 
 def setup_ndk():
     """Setup NDK path"""
-    ndk_path = os.environ.get("ANDROID_NDK_HOME") or os.environ.get("NDK_HOME")
+    ndk_path = os.environ.get("ANDROID_NDK_HOME") or os.environ.get("NDK_HOME") or os.environ.get("ANDROID_NDK_ROOT")
     if not ndk_path:
         # Try default locations
         possible_paths = [
             "/opt/android-ndk",
             "/usr/local/android-ndk",
+            "/usr/local/lib/android/sdk/ndk",
             os.path.expanduser("~/Android/Sdk/ndk"),
             os.path.expanduser("~/Library/Android/sdk/ndk"),
         ]
@@ -56,7 +57,7 @@ def setup_ndk():
                     break
 
     if not ndk_path or not os.path.exists(ndk_path):
-        print("Error: NDK not found. Set ANDROID_NDK_HOME or NDK_HOME")
+        print("Error: NDK not found. Set ANDROID_NDK_HOME, NDK_HOME, or ANDROID_NDK_ROOT")
         return None
 
     print(f"Using NDK: {ndk_path}")
