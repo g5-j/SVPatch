@@ -29,6 +29,11 @@
 
 #define SHT_GNU_HASH 0x6ffffff6
 
+// used by elf_util.cpp; not provided by <elf.h>
+#ifndef ELF_ST_TYPE
+#define ELF_ST_TYPE(x) ((unsigned int)(x) & 0xf)
+#endif
+
 namespace SandHook {
     class ElfImg {
     public:
