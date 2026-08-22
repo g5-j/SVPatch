@@ -5,6 +5,8 @@
 
 struct RuntimeModule {
   void *base;
+  // Linux backend (ProcessRuntime.cc) populates this; Darwin uses `base`
+  void *load_address;
   char path[1024];
 };
 

@@ -2,6 +2,8 @@
 
 #include <sys/types.h>
 #include <stddef.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #include "pac_kit.h"
 
 #include "PlatformUnifiedInterface/platform.h"
@@ -36,10 +38,11 @@ template <typename T> inline T arm64e_pac_strip_and_sign(T &addr) {
 namespace android {
 inline void make_memory_readable(void *address, size_t size) {
 #if defined(ANDROID)
-  auto page = (void *)ALIGN_FLOOR(address, OSMemory::PageSize());
-  if (!OSMemory::SetPermission(page, OSMemory::PageSize(), kReadExecute)) {
-    return;
-  }
+  // Self-contained POSIX implementation: platform.h includes this header
+  // before declaring OSMemory/kReadExecute, so those cannot be used here.
+  size_t page_size = (size_t)getpagesize();
+  auto page = (void *)((uintptr_t)address & ~(page_size - 1));
+  mprotect(page, (size + page_size - 1) & ~(page_size - 1), PROT_READ | PROT_EXEC);
 #endif
 }
 } // namespace android

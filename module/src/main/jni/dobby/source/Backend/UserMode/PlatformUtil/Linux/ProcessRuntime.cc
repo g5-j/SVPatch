@@ -14,7 +14,8 @@
 #define LINE_MAX 2048
 
 static bool memory_region_comparator(MemRange a, MemRange b) {
-  return (a.start < b.start);
+  // MemRange stores the address in `start_`; `.start` is the accessor method
+  return (a.start_ < b.start_);
 }
 
 stl::vector<MemRegion> regions;

@@ -1,6 +1,7 @@
 
 #include "dobby/dobby_internal.h"
-#include "core/arch/Cpu.h"
+// NOTE: upstream includes "core/arch/Cpu.h" here, but no such file exists in
+// this tree and nothing below uses it — stale include, removed for NDK builds.
 
 #include <unistd.h>
 #include <sys/mman.h>
