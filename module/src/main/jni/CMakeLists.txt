@@ -49,10 +49,10 @@ target_link_libraries(SVPatch
 # Allow undefined symbols that Zygisk resolves at load time
 target_link_options(SVPatch PRIVATE -Wl,--allow-shlib-undefined)
 
-# Target properties
+# Target properties (output must be libSVPatch.so — build.py and CI expect this name)
 set_target_properties(SVPatch PROPERTIES
     OUTPUT_NAME "SVPatch"
-    PREFIX ""
+    PREFIX "lib"
     SUFFIX ".so"
     POSITION_INDEPENDENT_CODE ON
     C_VISIBILITY_PRESET "hidden"
