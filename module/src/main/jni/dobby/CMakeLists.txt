@@ -150,8 +150,8 @@ elseif (PROCESSOR.ARM64 OR PROCESSOR.AARCH64)
     source/TrampolineBridge/ClosureTrampolineBridge/arm64/helper_arm64.cc
     source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.cc
     source/TrampolineBridge/ClosureTrampolineBridge/arm64/ClosureTrampolineARM64.cc
-    source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.asm
-    source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_trampoline_arm64.asm
+    source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.S
+    source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_trampoline_arm64.S
     )
 elseif (PROCESSOR.X86)
   set(dobby.SOURCE_FILE_LIST ${dobby.SOURCE_FILE_LIST}
@@ -164,8 +164,8 @@ elseif (PROCESSOR.X86_64)
     source/TrampolineBridge/ClosureTrampolineBridge/x64/helper_x64.cc
     source/TrampolineBridge/ClosureTrampolineBridge/x64/closure_bridge_x64.cc
     source/TrampolineBridge/ClosureTrampolineBridge/x64/ClosureTrampolineX64.cc
-    source/TrampolineBridge/ClosureTrampolineBridge/x64/closure_bridge_x64.asm
-    source/TrampolineBridge/ClosureTrampolineBridge/x64/closure_trampoline_x64.asm
+    source/TrampolineBridge/ClosureTrampolineBridge/x64/closure_bridge_x64.S
+    source/TrampolineBridge/ClosureTrampolineBridge/x64/closure_trampoline_x64.S
     )
 endif ()
 
