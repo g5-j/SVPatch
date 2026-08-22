@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>SVPatch</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="app">
+        <header>
+            <h1>SVPatch</h1>
+            <span class="subtitle">Zygisk Signature Bypass</span>
+        </header>
+
+        <div class="status-grid" id="statusGrid">
+            <div class="status-card">
+                <span class="status-icon" id="iconModule">⏳</span>
+                <div>
+                    <div class="status-label">Module</div>
+                    <div class="status-value" id="statusModule">Checking...</div>
+                </div>
+            </div>
+            <div class="status-card">
+                <span class="status-icon" id="iconZygisk">⏳</span>
+                <div>
+                    <div class="status-label">Zygisk</div>
+                    <div class="status-value" id="statusZygisk">Checking...</div>
+                </div>
+            </div>
+            <div class="status-card">
+                <span class="status-icon" id="iconRoot">⏳</span>
+                <div>
+                    <div class="status-label">Root</div>
+                    <div class="status-value" id="statusRoot">Checking...</div>
+                </div>
+            </div>
+        </div>
+
+        <section class="section">
+            <h2>Signature Verification</h2>
+            <div class="toggle-row">
+                <div class="toggle-info">
+                    <span class="toggle-name">Bypass Signature Verification</span>
+                    <span class="toggle-desc">Disable APK signature checks (v1/v2/v3/v4)</span>
+                </div>
+                <label class="switch"><input type="checkbox" id="feat_sig_verify" checked><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+                <div class="toggle-info">
+                    <span class="toggle-name">Bypass Digest Check</span>
+                    <span class="toggle-desc">Install modified APKs with invalid digests</span>
+                </div>
+                <label class="switch"><input type="checkbox" id="feat_digest" checked><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+                <div class="toggle-info">
+                    <span class="toggle-name">Use Previous Signatures</span>
+                    <span class="toggle-desc">Use installed app signatures for overlay installs</span>
+                </div>
+                <label class="switch"><input type="checkbox" id="feat_prev_sig" checked><span class="slider"></span></label>
+            </div>
+        </section>
+
+        <section class="section">
+            <h2>Installation Control</h2>
+            <div class="toggle-row">
+                <div class="toggle-info">
+                    <span class="toggle-name">Allow App Downgrade</span>
+                    <span class="toggle-desc">Install older versions over newer ones</span>
+                </div>
+                <label class="switch"><input type="checkbox" id="feat_downgrade" checked><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+                <div class="toggle-info">
+                    <span class="toggle-name">Disable Verification Agent</span>
+                    <span class="toggle-desc">Disable package verification service</span>
+                </div>
+                <label class="switch"><input type="checkbox" id="feat_verify_agent" checked><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+                <div class="toggle-info">
+                    <span class="toggle-name">Bypass Permission Signature</span>
+                    <span class="toggle-desc">Allow overlay install with different signatures</span>
+                </div>
+                <label class="switch"><input type="checkbox" id="feat_perm_sig" checked><span class="slider"></span></label>
+            </div>
+        </section>
+
+        <section class="section">
+            <h2>Logs</h2>
+            <div class="log-area" id="logArea">
+                <div class="log-line">Loading...</div>
+            </div>
+        </section>
+
+        <div class="actions">
+            <button class="btn primary" id="btnSave">Save & Apply</button>
+            <button class="btn secondary" id="btnRefresh">Refresh</button>
+        </div>
+        <div class="actions">
+            <button class="btn danger" id="btnReboot">Reboot Device</button>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script type="module" src="index.js"></script>
+</body>
+</html>

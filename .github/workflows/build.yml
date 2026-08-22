@@ -1,0 +1,128 @@
+name: Build SVPatch Module
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (${{ matrix.abi }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86, x86_64]
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Android NDK
+        uses: android-actions/setup-ndk@v2
+        with:
+          ndk-version: r26c
+
+      - name: Cache NDK
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.android
+            /opt/android-ndk
+          key: ndk-${{ runner.os }}-${{ hashFiles('**/build.py') }}
+          restore-keys: |
+            ndk-${{ runner.os }}-
+
+      - name: Install Python dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+
+      - name: Build for ${{ matrix.abi }}
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_ROOT }}
+        run: |
+          python3 build.py build -a ${{ matrix.abi }}
+
+      - name: Upload library artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libSVPatch-${{ matrix.abi }}
+          path: zygisk/${{ matrix.abi }}/libSVPatch.so
+          retention-days: 30
+
+  package:
+    name: Package Module ZIP
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all libraries
+        uses: actions/download-artifact@v4
+        with:
+          path: zygisk
+          pattern: libSVPatch-*
+          merge-multiple: true
+
+      - name: Reorganize libraries
+        run: |
+          mkdir -p zygisk/arm64-v8a zygisk/armeabi-v7a zygisk/x86 zygisk/x86_64
+          mv libSVPatch-arm64-v8a/libSVPatch.so zygisk/arm64-v8a/ 2>/dev/null || true
+          mv libSVPatch-armeabi-v7a/libSVPatch.so zygisk/armeabi-v7a/ 2>/dev/null || true
+          mv libSVPatch-x86/libSVPatch.so zygisk/x86/ 2>/dev/null || true
+          mv libSVPatch-x86_64/libSVPatch.so zygisk/x86_64/ 2>/dev/null || true
+          ls -la zygisk/*/
+
+      - name: Create module ZIP
+        run: |
+          python3 build.py zip
+
+      - name: Upload module ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: SVPatch-module
+          path: release/*.zip
+          retention-days: 90
+
+  release:
+    name: Create GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download module ZIP
+        uses: actions/download-artifact@v4
+        with:
+          name: SVPatch-module
+          path: release
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.zip
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+
+  notify:
+    name: Notify on Failure
+    if: failure()
+    needs: [build, package, release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send failure notification
+        run: |
+          echo "Build failed for ${{ github.repository }}"
+          echo "Commit: ${{ github.sha }}"
+          echo "Workflow: ${{ github.workflow }}"
+          # Add webhook/email/slack notification here if needed

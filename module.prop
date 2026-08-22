@@ -1,0 +1,8 @@
+id=svpatch
+name=SVPatch
+version=v1.0.0
+versionCode=10000
+author=SVPatch Team
+description=Zygisk module to disable signature verification and allow app downgrades. Pure native implementation, no Xposed/LSPosed required. Supports Android 8-16+. Includes Web UI for configuration.
+supportEmail=svpatch@example.com
+minMagisk=27000

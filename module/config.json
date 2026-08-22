@@ -1,0 +1,8 @@
+{
+  "bypass_signature_verification": true,
+  "allow_downgrade": true,
+  "bypass_digest_check": true,
+  "use_previous_signatures": true,
+  "disable_verification_agent": true,
+  "bypass_permission_signature_check": true
+}
