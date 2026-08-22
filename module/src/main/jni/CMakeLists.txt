@@ -37,13 +37,15 @@ set(SVPATCH_SOURCES
 # Create shared library
 add_library(SVPatch SHARED ${SVPATCH_SOURCES})
 
-# Link libraries
+# Link libraries (no -lzygisk: symbols resolved at runtime by Zygote)
 target_link_libraries(SVPatch
     log
     android
     dl
-    zygisk
 )
+
+# Allow undefined symbols that Zygisk resolves at load time
+target_link_options(SVPatch PRIVATE -Wl,--allow-shlib-undefined)
 
 # Target properties
 set_target_properties(SVPatch PROPERTIES
