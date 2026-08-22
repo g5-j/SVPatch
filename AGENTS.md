@@ -64,6 +64,15 @@ module/src/main/jni/
 4. **Verification agent** (system_server): `PackageManagerService.isVerificationEnabled`
 5. **Permission signatures** (system_server): `PackageManagerService.doesSignatureMatchForPermissions`
 
+### Zygisk Best Practices (official guidelines)
+
+- **zygisk.hpp:** Vendored copy of official API v5 (`module/jni/zygisk.hpp`), byte-identical to upstream. Never modify it; replace with a fresh upstream copy when bumping API versions. API v5 requires Magisk 27000+ — matches `minMagisk` in `module.prop`
+- **Never request `DLCLOSE_MODULE_LIBRARY`:** Our LSPlant hooks point into our own `.so`; if Zygote dlcloses the library after specialization, hooked methods jump into unmapped memory and crash. Only safe for modules that install no persistent hooks
+- **Lazy initialization:** `onLoad` only stores `Api*`/`JNIEnv*`. Dobby init, LSPlant init, config parsing, and API-level detection happen inside `installAppHooks`/`installSystemServerHooks`, so unhooked app forks pay zero cost
+- **Per-fork logging:** Use `LOGD` in `onLoad`/`preAppSpecialize`/`preServerSpecialize` (runs in every process); `LOGI` is reserved for one-time hook installation events
+- **STL policy:** Official sample says avoid NDK STL or use its self-contained libcxx submodule. We use NDK default `c++_static`, mitigated by `-fvisibility=hidden -fvisibility-inlines-hidden -Wl,--exclude-libs,ALL` so libc++ symbols never leak into host processes. If symbol conflicts ever appear on device, vendor the zygisk-module-sample `libcxx` submodule instead
+- **Module layout on device:** Flat `zygisk/<abi>.so` files; scripts use `MODDIR=${0%/*}`
+
 ## Development Workflow
 
 ### Testing on Device

@@ -138,7 +138,17 @@ static void installAppHooks(JNIEnv *env) {
     std::lock_guard<std::mutex> lock(g_hooks_mutex);
     if (g_app_hooks_installed) return;
 
+    // Lazy init: only pay hooking-framework cost in processes we actually hook
+    if (DobbyInitialize() != 0) {
+        LOGE("Failed to initialize Dobby");
+    }
+    if (!LSPlantInit(env, g_api)) {
+        LOGE("Failed to initialize LSPlant");
+        return;
+    }
+
     int api_level = getApiLevel(env);
+    parseConfig();
     LOGI("Installing app hooks for API %d...", api_level);
 
     if (g_config.bypass_signature_verification) {
@@ -157,7 +167,17 @@ static void installSystemServerHooks(JNIEnv *env) {
     std::lock_guard<std::mutex> lock(g_hooks_mutex);
     if (g_system_hooks_installed) return;
 
+    // Lazy init: only pay hooking-framework cost in processes we actually hook
+    if (DobbyInitialize() != 0) {
+        LOGE("Failed to initialize Dobby");
+    }
+    if (!LSPlantInit(env, g_api)) {
+        LOGE("Failed to initialize LSPlant");
+        return;
+    }
+
     int api_level = getApiLevel(env);
+    parseConfig();
     LOGI("Installing system_server hooks for API %d...", api_level);
 
     if (g_config.allow_downgrade) {
@@ -177,37 +197,13 @@ static void installSystemServerHooks(JNIEnv *env) {
 class SVPatchModule : public zygisk::ModuleBase {
 public:
     void onLoad(Api *api, JNIEnv *env) override {
+        // Store handles only; defer Dobby/LSPlant/config init until we
+        // actually hook a process (best practice: minimal work per fork).
         this->api = api;
         this->env = env;
         g_api = api;
         g_env = env;
-
-        LOGI("SVPatch loaded");
-
-        // Initialize Dobby
-        if (DobbyInitialize() != 0) {
-            LOGE("Failed to initialize Dobby");
-        } else {
-            LOGI("Dobby initialized");
-        }
-
-        // Initialize LSPlant for ART hooking
-        if (!LSPlantInit(env, api)) {
-            LOGE("Failed to initialize LSPlant");
-        } else {
-            LOGI("LSPlant initialized");
-        }
-
-        // Get API level early
-        getApiLevel(env);
-
-        // Parse configuration
-        parseConfig();
-
-        LOGI("Config: sig_verify=%d, downgrade=%d, digest=%d, prev_sig=%d, verify_agent=%d, perm_sig=%d",
-             g_config.bypass_signature_verification, g_config.allow_downgrade,
-             g_config.bypass_digest_check, g_config.use_previous_signatures,
-             g_config.disable_verification_agent, g_config.bypass_permission_signature_check);
+        LOGD("SVPatch loaded");
     }
 
     void preAppSpecialize(AppSpecializeArgs *args) override {
@@ -215,12 +211,12 @@ public:
         jstring nice_name = args->nice_name;
         const char *name = env->GetStringUTFChars(nice_name, nullptr);
 
-        LOGI("preAppSpecialize: %s (uid=%d, api=%d)", name, args->uid, g_api_level);
+        LOGD("preAppSpecialize: %s (uid=%d, api=%d)", name, args->uid, g_api_level);
 
         // Hook target processes
         if (shouldHookApp(name)) {
-            // Enable dlclose after specialization to reduce memory footprint
-            api->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
+            // Do NOT request DLCLOSE_MODULE_LIBRARY: our LSPlant hooks point
+            // into this library; unloading it would crash hooked methods.
             installAppHooks(env);
         }
 
@@ -232,7 +228,7 @@ public:
     }
 
     void preServerSpecialize(ServerSpecializeArgs *args) override {
-        LOGI("preServerSpecialize: system_server (api=%d)", g_api_level);
+        LOGD("preServerSpecialize: system_server (api=%d)", g_api_level);
         installSystemServerHooks(env);
     }
 

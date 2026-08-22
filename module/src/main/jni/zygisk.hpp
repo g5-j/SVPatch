@@ -1,5 +1,4 @@
-/*
- * Copyright 2022-2023 John "topjohnwu" Wu
+/* Copyright 2022-2023 John "topjohnwu" Wu
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted.
@@ -23,12 +22,12 @@
 #define ZYGISK_API_VERSION 5
 
 /*
-**********
+
+***************
 * Introduction
-**********
+***************
 
 On Android, all app processes are forked from a special daemon called "Zygote".
-
 For each new app process, zygote will fork a new process and perform "specialization".
 This specialization operation enforces the Android security sandbox on the newly forked
 process to make sure that 3rd party application code is only loaded after it is being
@@ -40,7 +39,6 @@ Android operating system and apps interact with each other.
 
 The Zygisk framework provides a way to allow developers to build modules and run custom
 code before and after system_server and any app processes' specialization.
-
 This enable developers to inject code and alter the behavior of system_server and app processes.
 
 Please note that modules will only be loaded after zygote has forked the child process.
@@ -90,6 +88,7 @@ daemon process, and an Unix domain socket is provided to allow you to perform IP
 your target process and the root companion process.
 
 Example code:
+
 static void example_handler(int socket) { ... }
 
 REGISTER_ZYGISK_COMPANION(example_handler)
@@ -192,7 +191,6 @@ enum Option : int {
 
     // When this option is set, your module's library will be dlclose-ed after post[XXX]Specialize.
     // Be aware that after dlclose-ing your module, all of your code will be unmapped from memory.
-    //
     // YOU MUST NOT ENABLE THIS OPTION AFTER HOOKING ANY FUNCTIONS IN THE PROCESS.
     DLCLOSE_MODULE_LIBRARY = 1,
 };
@@ -209,6 +207,7 @@ enum StateFlag : uint32_t {
 // All API methods will stop working after post[XXX]Specialize as Zygisk will be unloaded
 // from the specialized process afterwards.
 struct Api {
+
     // Connect to a root companion process and get a Unix domain socket for IPC.
     //
     // This API only works in the pre[XXX]Specialize methods due to SELinux restrictions.
@@ -268,8 +267,8 @@ struct Api {
     //
     // Parsing /proc/[PID]/maps will give you the memory map of a process. As an example:
     //
-    // <address> <perms> <offset> <dev> <inode> <pathname>
-    // 56b4346000-56b4347000 r-xp 00002000 fe:00 235 /system/bin/app_process64
+    //       <address>       <perms>  <offset>   <dev>  <inode>           <pathname>
+    // 56b4346000-56b4347000  r-xp    00002000   fe:00    235       /system/bin/app_process64
     // (More details: https://man7.org/linux/man-pages/man5/proc.5.html)
     //
     // The `dev` and `inode` pair uniquely identifies a file being mapped into memory.
@@ -290,7 +289,7 @@ private:
 
 #define REGISTER_ZYGISK_MODULE(clazz) \
 void zygisk_module_entry(zygisk::internal::api_table *table, JNIEnv *env) { \
-    zygisk::internal::entry_impl<clazz>(table, env); \
+    zygisk::internal::entry_impl<clazz>(table, env);                        \
 }
 
 // Register a root companion request handler function for your module
@@ -339,9 +338,9 @@ struct api_table {
     void (*pltHookRegister)(dev_t, ino_t, const char *, void *, void **);
     bool (*exemptFd)(int);
     bool (*pltHookCommit)();
-    int (*connectCompanion)(void * /* impl */);
+    int  (*connectCompanion)(void * /* impl */);
     void (*setOption)(void * /* impl */, Option);
-    int (*getModuleDir)(void * /* impl */);
+    int  (*getModuleDir)(void * /* impl */);
     uint32_t (*getFlags)(void * /* impl */);
 };
 
@@ -349,14 +348,10 @@ template <class T>
 void entry_impl(api_table *table, JNIEnv *env) {
     static Api api;
     api.tbl = table;
-
     static T module;
     ModuleBase *m = &module;
-
     static module_abi abi(m);
-
     if (!table->registerModule(table, &abi)) return;
-
     m->onLoad(&api, env);
 }
 
@@ -365,31 +360,24 @@ void entry_impl(api_table *table, JNIEnv *env) {
 inline int Api::connectCompanion() {
     return tbl->connectCompanion ? tbl->connectCompanion(tbl->impl) : -1;
 }
-
 inline int Api::getModuleDir() {
     return tbl->getModuleDir ? tbl->getModuleDir(tbl->impl) : -1;
 }
-
 inline void Api::setOption(Option opt) {
     if (tbl->setOption) tbl->setOption(tbl->impl, opt);
 }
-
 inline uint32_t Api::getFlags() {
     return tbl->getFlags ? tbl->getFlags(tbl->impl) : 0;
 }
-
 inline bool Api::exemptFd(int fd) {
     return tbl->exemptFd != nullptr && tbl->exemptFd(fd);
 }
-
 inline void Api::hookJniNativeMethods(JNIEnv *env, const char *className, JNINativeMethod *methods, int numMethods) {
     if (tbl->hookJniNativeMethods) tbl->hookJniNativeMethods(env, className, methods, numMethods);
 }
-
 inline void Api::pltHookRegister(dev_t dev, ino_t inode, const char *symbol, void *newFunc, void **oldFunc) {
     if (tbl->pltHookRegister) tbl->pltHookRegister(dev, inode, symbol, newFunc, oldFunc);
 }
-
 inline bool Api::pltHookCommit() {
     return tbl->pltHookCommit != nullptr && tbl->pltHookCommit();
 }
