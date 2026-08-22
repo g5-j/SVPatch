@@ -1,55 +1,77 @@
 cmake_minimum_required(VERSION 3.18)
-project(SVPatch LANGUAGES C CXX)
+project(SVPatch LANGUAGES C CXX ASM)
 
-# Set C++ standard
-set(CMAKE_CXX_STANDARD 17)
+# C++20 required by LSPlant/DexBuilder
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Set C standard
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-# Compiler flags (-Wno-unused-parameter: hook callbacks must keep fixed signatures)
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wextra -Werror -Wno-unused-parameter -fvisibility=hidden -ffunction-sections -fdata-sections")
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -Werror -Wno-unused-parameter -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections")
+# Global hardening/size flags (kept warning-light: vendored code must not
+# trip -Werror; strict warnings are enabled per-target on SVPatch only)
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fvisibility=hidden -ffunction-sections -fdata-sections")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections")
 
-# Release optimizations
 set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -O2 -DNDEBUG")
 set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O2 -DNDEBUG")
 
-# Linker flags
-set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--gc-sections -Wl,--exclude-libs,ALL")
 set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,--gc-sections -Wl,--exclude-libs,ALL")
 
-# Include directories
-include_directories(${CMAKE_CURRENT_SOURCE_DIR})
+# ---------------------------------------------------------------------------
+# Dobby (inline hooker used by LSPlant to hook ART internals during Init)
+# ---------------------------------------------------------------------------
+set(DOBBY_GENERATE_SHARED OFF CACHE INTERNAL "" FORCE)
+set(DOBBY_DEBUG OFF CACHE INTERNAL "" FORCE)
+add_subdirectory(dobby) # -> dobby_static
 
-# Source files
+# ---------------------------------------------------------------------------
+# LSPlant (ART Java method hooking engine, v5.1, plain-header flavor)
+# ---------------------------------------------------------------------------
+set(LSPLANT_BUILD_SHARED OFF CACHE INTERNAL "" FORCE)
+add_subdirectory(lsplant) # -> lsplant_static (links dex_builder_static/z/log)
+
+# ---------------------------------------------------------------------------
+# SVPatch module
+# ---------------------------------------------------------------------------
 set(SVPATCH_SOURCES
     SVPatch.cpp
-    lsplant.cpp
-    dobby.cpp
+    svpatch_lsplant.cpp
+    elf_util.cpp
     hooks/signature_verification.cpp
     hooks/apk_verifier.cpp
     hooks/downgrade_bypass.cpp
     hooks/package_manager.cpp
 )
 
-# Create shared library
 add_library(SVPatch SHARED ${SVPATCH_SOURCES})
 
-# Link libraries (no -lzygisk: symbols resolved at runtime by Zygote)
+target_include_directories(SVPatch PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/dobby/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/lsplant/jni/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/lsplant/jni
+    ${CMAKE_CURRENT_SOURCE_DIR}/lsplant/jni/external/dex_builder/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/lsplant/jni/external/dex_builder/external/abseil
+)
+
+# Strict warnings only for first-party code
+target_compile_options(SVPatch PRIVATE
+    -Wall -Wextra -Werror -Wno-unused-parameter
+)
+
 target_link_libraries(SVPatch
+    lsplant_static
+    dobby_static
+    dex_builder_static
     log
     android
     dl
+    z
 )
 
-# Allow undefined symbols that Zygisk resolves at load time
-target_link_options(SVPatch PRIVATE -Wl,--allow-shlib-undefined)
-
-# Target properties (output must be libSVPatch.so — build.py and CI expect this name)
+# Output must be libSVPatch.so — build.py and CI expect this name
 set_target_properties(SVPatch PROPERTIES
     OUTPUT_NAME "SVPatch"
     PREFIX "lib"
@@ -59,6 +81,3 @@ set_target_properties(SVPatch PROPERTIES
     CXX_VISIBILITY_PRESET "hidden"
     VISIBILITY_INLINES_HIDDEN ON
 )
-
-# Install to zygisk directory for each ABI
-# This is handled by Gradle's externalNativeBuild

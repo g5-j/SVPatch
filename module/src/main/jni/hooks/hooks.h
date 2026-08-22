@@ -1,10 +1,15 @@
 /*
- * Hooks header file
+ * Hooks header — configuration, API constants and category entry points.
+ *
+ * All Java-level hooks are installed in system_server (where APK signature
+ * verification, downgrade checks and the verification agent actually run).
  */
 
 #pragma once
 
 #include <jni.h>
+
+#include "../svpatch_lsplant.h"
 
 namespace hooks {
 
@@ -18,14 +23,11 @@ extern struct Config {
     bool bypass_permission_signature_check;
 } g_config;
 
-// Initialize all hook categories with API level for version-specific handling
+// Hook categories (install LSPlant hooks via svlsplant)
 void initSignatureVerificationHooks(JNIEnv *env, int api_level);
+void initApkVerifierHooks(JNIEnv *env, int api_level);
 void initDowngradeBypassHooks(JNIEnv *env, int api_level);
 void initPackageManagerHooks(JNIEnv *env, int api_level);
-void initApkVerifierHooks(JNIEnv *env, int api_level);
-
-// Cleanup all hooks
-void cleanup();
 
 // Android version helpers
 inline bool isAtLeast(int api_level, int target) { return api_level >= target; }

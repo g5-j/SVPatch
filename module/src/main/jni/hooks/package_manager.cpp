@@ -1,13 +1,18 @@
 /*
- * PackageManagerService Hooks
- * Additional hooks for PackageManagerService and related services
- * Supports Android 8-16+ (API 26-36)
+ * PackageManagerService Hooks — native port of CorePatch's
+ * PackageManagerServiceHook / PackageManagerServiceUtilsHook /
+ * VerifyingSessionHook / VerificationParamsHook / AssetManagerHook
+ * (GPL-2.0, LSPosed/CorePatch).
+ *
+ * Installed in system_server only. Supports Android 8-16+ (API 26-36).
  */
 
 #include <jni.h>
 #include <android/log.h>
+
 #include <string>
-#include "lsplant.h"
+
+#include "hook_utils.h"
 #include "hooks.h"
 
 #define LOG_TAG "SVPatch-PMS"
@@ -16,332 +21,213 @@
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
-using namespace lsplant;
 using namespace hooks;
+using namespace svlsplant;
 
-// Global hooks
-static Hook g_installPackageHook;
-static Hook g_scanPackageHook;
-static Hook g_reconcilePackageHook;
-static Hook g_sharedUserSettingHook;
-static Hook g_signingDetailsHook;
-static Hook g_keySetManagerHook;
-static Hook g_messageDigestHook;
-static Hook g_assetManagerHook;
-static Hook g_applicationInfoHook;
-static Hook g_ntConfigHook;
-static Hook g_verificationParamsHook;
-static Hook g_verifyingSessionHook;
-static Hook g_strictJarVerifierHook;
+namespace {
 
-// Hook for installPackage - bypass signature checks during install
-static void onInstallPackage(JNIEnv *env, jobject thisObject, jobjectArray args, void *userData) {
-    int api_level = *static_cast<int*>(userData);
-    if (!g_config.bypass_signature_verification && !g_config.bypass_digest_check) return;
+constexpr jint kInstallDisableVerification = 0x00080000;
 
-    LOGD("PackageManagerService.installPackage called (API %d)", api_level);
-    g_installPackageHook.callOriginal(env, thisObject, args);
+// ---------------------------------------------------------------------------
+// Handlers
+// ---------------------------------------------------------------------------
+
+// PackageManagerServiceUtils.verifySignatures — skipping the original body
+// prevents INSTALL_FAILED_UPDATE_INCOMPATIBLE from signature comparison.
+jobject onVerifySignatures(JNIEnv *env, jobjectArray /*args*/) {
+    return svlsplant::boxBoolean(env, JNI_FALSE);
 }
 
-// Hook for scanPackage - bypass signature verification during scan
-static void onScanPackage(JNIEnv *env, jobject thisObject, jobjectArray args, void *userData) {
-    int api_level = *static_cast<int*>(userData);
-    if (!g_config.bypass_signature_verification) return;
-
-    LOGD("PackageManagerService.scanPackage called (API %d)", api_level);
-    g_scanPackageHook.callOriginal(env, thisObject, args);
+jobject onIsVerificationEnabled(JNIEnv *env, jobjectArray args) {
+    if (!g_config.disable_verification_agent) {
+        return svlsplant::callOriginal(env, args);
+    }
+    return svlsplant::boxBoolean(env, JNI_FALSE);
 }
 
-// Hook for reconcilePackage - allow inconsistent signatures
-static void onReconcilePackage(JNIEnv *env, jobject thisObject, jobjectArray args, void *userData) {
-    int api_level = *static_cast<int*>(userData);
-    if (!g_config.bypass_signature_verification) return;
-
-    LOGD("PackageManagerService.reconcilePackage called (API %d)", api_level);
-    g_reconcilePackageHook.callOriginal(env, thisObject, args);
+// VerifyingSession.handleStartVerify — force INSTALL_DISABLE_VERIFICATION
+jobject onHandleStartVerify(JNIEnv *env, jobjectArray args) {
+    if (g_config.disable_verification_agent) {
+        jobject thiz = env->GetObjectArrayElement(args, 0);
+        if (thiz) {
+            jclass cls = env->GetObjectClass(thiz);
+            jfieldID flags = env->GetFieldID(cls, "mInstallFlags", "I");
+            if (flags) {
+                jint cur = env->GetIntField(thiz, flags);
+                env->SetIntField(thiz, flags,
+                                 cur | kInstallDisableVerification);
+                LOGD("handleStartVerify: installFlags |= DISABLE_VERIFICATION");
+            } else {
+                svutil::ClearIfNeeded(env);
+            }
+            env->DeleteLocalRef(cls);
+        }
+    }
+    return svlsplant::callOriginal(env, args);
 }
 
-// Hook for SharedUserSetting - allow shared user with different signatures
-static void onSharedUserSetting(JNIEnv *env, jobject thisObject, jobjectArray args, void *userData) {
-    int api_level = *static_cast<int*>(userData);
-    LOGD("SharedUserSetting hook called (API %d)", api_level);
-    g_sharedUserSettingHook.callOriginal(env, thisObject, args);
+// doesSignatureMatchForPermissions(name, pkg, userId): allow re-signed
+// reinstalls of the same package when configured.
+jobject onDoesSignatureMatchForPermissions(JNIEnv *env, jobjectArray args) {
+    jobject original = svlsplant::callOriginal(env, args);
+
+    bool allow =
+        g_config.bypass_digest_check && g_config.use_previous_signatures;
+    if (!allow || !original || env->ExceptionCheck()) return original;
+
+    // instance method: args[0]=this, args[1]=packageName, args[2]=package
+    jstring pkg_name_arg = static_cast<jstring>(env->GetObjectArrayElement(args, 1));
+    jobject pkg = env->GetObjectArrayElement(args, 2);
+    if (!pkg_name_arg || !pkg) return original;
+
+    jclass cls = env->GetObjectClass(pkg);
+    jmethodID get_name =
+        env->GetMethodID(cls, "getPackageName", "()Ljava/lang/String;");
+    if (get_name) {
+        auto installed_name =
+            static_cast<jstring>(env->CallObjectMethod(pkg, get_name));
+        svutil::ClearIfNeeded(env);
+        if (installed_name) {
+            const char *a = env->GetStringUTFChars(pkg_name_arg, nullptr);
+            const char *b = env->GetStringUTFChars(installed_name, nullptr);
+            if (a && b && std::string(a) == b) {
+                LOGI("same package overlay, allowing signature mismatch for %s", a);
+                env->DeleteLocalRef(original);
+                original = svlsplant::boxBoolean(env, JNI_TRUE);
+            }
+            if (a) env->ReleaseStringUTFChars(pkg_name_arg, a);
+            if (b) env->ReleaseStringUTFChars(installed_name, b);
+            env->DeleteLocalRef(installed_name);
+        }
+    } else {
+        svutil::ClearIfNeeded(env);
+    }
+    env->DeleteLocalRef(cls);
+    return original;
 }
 
-// Hook for SigningDetails - return fake signatures
-static void onSigningDetails(JNIEnv *env, jobject thisObject, jobjectArray args, void *userData) {
-    int api_level = *static_cast<int*>(userData);
-    if (!g_config.bypass_signature_verification) return;
-
-    LOGD("SigningDetails hook called (API %d)", api_level);
-    g_signingDetailsHook.callOriginal(env, thisObject, args);
+// AssetManager.containsAllocatedTable — accept compressed resources.arsc
+jobject onContainsAllocatedTable(JNIEnv *env, jobjectArray args) {
+    if (!g_config.bypass_signature_verification) {
+        return svlsplant::callOriginal(env, args);
+    }
+    return svlsplant::boxBoolean(env, JNI_FALSE);
 }
 
-// Hook for KeySetManagerService - bypass key verification
-static void onKeySetManager(JNIEnv *env, jobject thisObject, jobjectArray args, void *userData) {
-    int api_level = *static_cast<int*>(userData);
-    if (!g_config.bypass_signature_verification) return;
+} // namespace
 
-    LOGD("KeySetManagerService hook called (API %d)", api_level);
-    g_keySetManagerHook.callOriginal(env, thisObject, args);
-}
+namespace hooks {
 
-// Hook for MessageDigest - bypass digest verification
-static void onMessageDigest(JNIEnv *env, jobject thisObject, jobjectArray args, void *userData) {
-    int api_level = *static_cast<int*>(userData);
-    if (!g_config.bypass_digest_check) return;
-
-    LOGD("MessageDigest hook called (API %d)", api_level);
-    g_messageDigestHook.callOriginal(env, thisObject, args);
-}
-
-// Hook for AssetManager - bypass asset signature checks
-static void onAssetManager(JNIEnv *env, jobject thisObject, jobjectArray args, void *userData) {
-    int api_level = *static_cast<int*>(userData);
-    LOGD("AssetManager hook called (API %d)", api_level);
-    g_assetManagerHook.callOriginal(env, thisObject, args);
-}
-
-// Hook for ApplicationInfo - modify flags
-static void onApplicationInfo(JNIEnv *env, jobject thisObject, jobjectArray args, void *userData) {
-    int api_level = *static_cast<int*>(userData);
-    LOGD("ApplicationInfo hook called (API %d)", api_level);
-    g_applicationInfoHook.callOriginal(env, thisObject, args);
-}
-
-// Hook for NtConfigListServiceImpl - bypass config checks
-static void onNtConfig(JNIEnv *env, jobject thisObject, jobjectArray args, void *userData) {
-    int api_level = *static_cast<int*>(userData);
-    LOGD("NtConfigListServiceImpl hook called (API %d)", api_level);
-    g_ntConfigHook.callOriginal(env, thisObject, args);
-}
-
-// Hook for VerificationParams - bypass verification
-static void onVerificationParams(JNIEnv *env, jobject thisObject, jobjectArray args, void *userData) {
-    int api_level = *static_cast<int*>(userData);
-    if (!g_config.disable_verification_agent) return;
-
-    LOGD("VerificationParams hook called (API %d)", api_level);
-    g_verificationParamsHook.callOriginal(env, thisObject, args);
-}
-
-// Hook for VerifyingSession - bypass session verification
-static void onVerifyingSession(JNIEnv *env, jobject thisObject, jobjectArray args, void *userData) {
-    int api_level = *static_cast<int*>(userData);
-    if (!g_config.bypass_signature_verification) return;
-
-    LOGD("VerifyingSession hook called (API %d)", api_level);
-    g_verifyingSessionHook.callOriginal(env, thisObject, args);
-}
-
-// Hook for StrictJarVerifier - bypass strict verification
-static void onStrictJarVerifier(JNIEnv *env, jobject thisObject, jobjectArray args, void *userData) {
-    int api_level = *static_cast<int*>(userData);
-    if (!g_config.bypass_digest_check) return;
-
-    LOGD("StrictJarVerifier hook called (API %d)", api_level);
-    g_strictJarVerifierHook.callOriginal(env, thisObject, args);
-}
-
-// Initialize PackageManagerService hooks with version-specific handling
-void hooks::initPackageManagerHooks(JNIEnv *env, int api_level) {
+void initPackageManagerHooks(JNIEnv *env, int api_level) {
     LOGI("Initializing PackageManagerService hooks for API %d...", api_level);
 
-    static int g_callback_api_level = api_level;
-
-    // Hook installPackage - version dependent signature
-    if (isAtLeast(api_level, API_S)) {
-        // Android 12+: AndroidPackage
-        if (g_installPackageHook.hookMethod(
-                "com/android/server/pm/PackageManagerService",
-                "installPackage",
-                "(Landroid/content/pm/AndroidPackage;Landroid/content/pm/PackageManager$InstallParams;)Landroid/content/pm/PackageManager$InstallResult;",
-                onInstallPackage,
-                &g_callback_api_level)) {
-            LOGI("Hooked installPackage (AndroidPackage, API 31+)");
+    // --- signature comparison gate (all versions that have the method) ---
+    jclass pmsu =
+        svutil::FindClassSafe(env, "com/android/server/pm/PackageManagerServiceUtils");
+    if (pmsu) {
+        svlsplant::registerHandler(PMS_UTILS_VERIFY_SIGNATURES, onVerifySignatures);
+        int n = svutil::HookAllNamed(
+            env, PMS_UTILS_VERIFY_SIGNATURES, 1, pmsu, "verifySignatures",
+            [](JNIEnv *e, jobject m) { return !svutil::IsVoidReturn(e, m); });
+        if (n > 0) {
+            LOGI("hooked PackageManagerServiceUtils.verifySignatures");
+        } else {
+            LOGW("failed to hook verifySignatures");
         }
-    } else {
-        // Android 8-11: PackageParser$Package
-        if (g_installPackageHook.hookMethod(
-                "com/android/server/pm/PackageManagerService",
-                "installPackage",
-                "(Landroid/content/pm/PackageParser$Package;Landroid/content/pm/PackageManager$InstallParams;)Landroid/content/pm/PackageManager$InstallResult;",
-                onInstallPackage,
-                &g_callback_api_level)) {
-            LOGI("Hooked installPackage (PackageParser$Package, API 26-30)");
-        }
+        env->DeleteLocalRef(pmsu);
     }
 
-    // Hook scanPackage - version dependent
-    if (isAtLeast(api_level, API_S)) {
-        if (g_scanPackageHook.hookMethod(
-                "com/android/server/pm/PackageManagerService",
-                "scanPackage",
-                "(Landroid/content/pm/AndroidPackage;I)Landroid/content/pm/AndroidPackage;",
-                onScanPackage,
-                &g_callback_api_level)) {
-            LOGI("Hooked scanPackage (AndroidPackage, API 31+)");
+    // --- verification agent ---
+    svlsplant::registerHandler(PMS_IS_VERIFICATION_ENABLED, onIsVerificationEnabled);
+    jclass pms =
+        svutil::FindClassSafe(env, "com/android/server/pm/PackageManagerService");
+    if (pms) {
+        if (svlsplant::hookInstance(env, PMS_IS_VERIFICATION_ENABLED, pms,
+                                    "isVerificationEnabled", "()Z")) {
+            LOGI("hooked PackageManagerService.isVerificationEnabled");
+        } else {
+            svutil::ClearIfNeeded(env);
         }
-    } else {
-        if (g_scanPackageHook.hookMethod(
-                "com/android/server/pm/PackageManagerService",
-                "scanPackage",
-                "(Landroid/content/pm/PackageParser$Package;I)Landroid/content/pm/PackageParser$Package;",
-                onScanPackage,
-                &g_callback_api_level)) {
-            LOGI("Hooked scanPackage (PackageParser$Package, API 26-30)");
-        }
+        env->DeleteLocalRef(pms);
     }
 
-    // Hook reconcilePackage
-    if (isAtLeast(api_level, API_S)) {
-        if (g_reconcilePackageHook.hookMethod(
-                "com/android/server/pm/PackageManagerService",
-                "reconcilePackage",
-                "(Landroid/content/pm/AndroidPackage;Landroid/content/pm/PackageSetting;)V",
-                onReconcilePackage,
-                &g_callback_api_level)) {
-            LOGI("Hooked reconcilePackage (API 31+)");
-        }
-    } else {
-        if (g_reconcilePackageHook.hookMethod(
-                "com/android/server/pm/PackageManagerService",
-                "reconcilePackage",
-                "(Landroid/content/pm/PackageParser$Package;Landroid/content/pm/PackageSetting;)V",
-                onReconcilePackage,
-                &g_callback_api_level)) {
-            LOGI("Hooked reconcilePackage (API 26-30)");
+    if (api_level == API_TIRAMISU) {
+        svlsplant::registerHandler(VP_IS_VERIFICATION_ENABLED,
+                                   onIsVerificationEnabled);
+        jclass vp = svutil::FindClassSafe(env, "com/android/server/pm/VerificationParams");
+        if (vp) {
+            if (svlsplant::hookInstance(env, VP_IS_VERIFICATION_ENABLED, vp,
+                                        "isVerificationEnabled", "()Z")) {
+                LOGI("hooked VerificationParams.isVerificationEnabled");
+            } else {
+                svutil::ClearIfNeeded(env);
+            }
+            env->DeleteLocalRef(vp);
         }
     }
 
-    // Hook SharedUserSetting - all versions
-    if (g_sharedUserSettingHook.hookMethod(
-            "com/android/server/pm/SharedUserSetting",
-            "<init>",
-            "(Ljava/lang/String;I)V",
-            onSharedUserSetting,
-            &g_callback_api_level)) {
-        LOGI("Hooked SharedUserSetting");
-    } else {
-        LOGW("Failed to hook SharedUserSetting");
-    }
-
-    // Hook SigningDetails - version dependent
-    if (isAtLeast(api_level, API_TIRAMISU)) {
-        if (g_signingDetailsHook.hookMethod(
-                "android/content/pm/SigningDetails",
-                "<init>",
-                "([Landroid/content/pm/Signature;I)V",
-                onSigningDetails,
-                &g_callback_api_level)) {
-            LOGI("Hooked SigningDetails (API 33+)");
-        }
-    } else {
-        if (g_signingDetailsHook.hookMethod(
-                "android/content/pm/PackageParser$SigningDetails",
-                "<init>",
-                "([Landroid/content/pm/Signature;I)V",
-                onSigningDetails,
-                &g_callback_api_level)) {
-            LOGI("Hooked PackageParser$SigningDetails (API 26-32)");
+    if (isAtLeast(api_level, API_UPSIDE_DOWN_CAKE)) {
+        svlsplant::registerHandler(VS_HANDLE_START_VERIFY, onHandleStartVerify);
+        svlsplant::registerHandler(VS_IS_ADB_VERIFICATION_ENABLED,
+                                   onIsVerificationEnabled);
+        jclass vs = svutil::FindClassSafe(env, "com/android/server/pm/VerifyingSession");
+        if (vs) {
+            int n = svutil::HookAllNamed(
+                env, VS_HANDLE_START_VERIFY, 1, vs, "handleStartVerify",
+                [](JNIEnv *e, jobject m) { return svutil::IsVoidReturn(e, m); });
+            if (n > 0) {
+                LOGI("hooked VerifyingSession.handleStartVerify");
+            } else {
+                svutil::ClearIfNeeded(env);
+                LOGW("failed to hook handleStartVerify");
+            }
+            n = svutil::HookAllNamed(
+                env, VS_IS_ADB_VERIFICATION_ENABLED, 1, vs, "isAdbVerificationEnabled",
+                [](JNIEnv *e, jobject m) { return !svutil::IsVoidReturn(e, m); });
+            if (n > 0) LOGI("hooked isAdbVerificationEnabled");
+            env->DeleteLocalRef(vs);
         }
     }
 
-    // Hook KeySetManagerService - all versions
-    if (g_keySetManagerHook.hookMethod(
-            "com/android/server/pm/KeySetManagerService",
-            "addKeySet",
-            "(Landroid/content/pm/KeySet;)V",
-            onKeySetManager,
-            &g_callback_api_level)) {
-        LOGI("Hooked KeySetManagerService");
-    } else {
-        LOGW("Failed to hook KeySetManagerService");
+    // --- permission signature check ---
+    for (int id = DOES_SIG_MATCH_PERMS; id <= DOES_SIG_MATCH_PERMS_END; ++id) {
+        svlsplant::registerHandler(static_cast<svlsplant::HookId>(id),
+                                   onDoesSignatureMatchForPermissions);
+    }
+    {
+        const char *cls_name =
+            isAtLeast(api_level, API_TIRAMISU)
+                ? "com/android/server/pm/InstallPackageHelper"
+                : "com/android/server/pm/PackageManagerService";
+        jclass owner = svutil::FindClassSafe(env, cls_name);
+        if (owner) {
+            int n = svutil::HookAllNamed(env, DOES_SIG_MATCH_PERMS, 4, owner,
+                                         "doesSignatureMatchForPermissions");
+            if (n > 0) {
+                LOGI("hooked doesSignatureMatchForPermissions (%s)", cls_name);
+            } else {
+                LOGW("failed to hook doesSignatureMatchForPermissions");
+            }
+            env->DeleteLocalRef(owner);
+        }
     }
 
-    // Hook MessageDigest - all versions
-    if (g_messageDigestHook.hookMethod(
-            "java/security/MessageDigest",
-            "digest",
-            "()[B",
-            onMessageDigest,
-            &g_callback_api_level)) {
-        LOGI("Hooked MessageDigest.digest");
-    } else {
-        LOGW("Failed to hook MessageDigest.digest");
-    }
-
-    // Hook AssetManager - all versions
-    if (g_assetManagerHook.hookMethod(
-            "android/content/res/AssetManager",
-            "getAssetPath",
-            "(Ljava/lang/String;)Ljava/lang/String;",
-            onAssetManager,
-            &g_callback_api_level)) {
-        LOGI("Hooked AssetManager.getAssetPath");
-    } else {
-        LOGW("Failed to hook AssetManager.getAssetPath");
-    }
-
-    // Hook ApplicationInfo - all versions
-    if (g_applicationInfoHook.hookMethod(
-            "android/content/pm/ApplicationInfo",
-            "<init>",
-            "(Landroid/content/pm/ApplicationInfo;)V",
-            onApplicationInfo,
-            &g_callback_api_level)) {
-        LOGI("Hooked ApplicationInfo copy constructor");
-    } else {
-        LOGW("Failed to hook ApplicationInfo");
-    }
-
-    // Hook NtConfigListServiceImpl - all versions
-    if (g_ntConfigHook.hookMethod(
-            "com/android/server/pm/NtConfigListServiceImpl",
-            "isInList",
-            "(Ljava/lang/String;)Z",
-            onNtConfig,
-            &g_callback_api_level)) {
-        LOGI("Hooked NtConfigListServiceImpl.isInList");
-    } else {
-        LOGW("Failed to hook NtConfigListServiceImpl.isInList");
-    }
-
-    // Hook VerificationParams - all versions
-    if (g_verificationParamsHook.hookMethod(
-            "com/android/server/pm/verifier/VerificationParams",
-            "<init>",
-            "(Landroid/content/Context;Landroid/content/pm/IPackageManager;Landroid/content/pm/verifier/DeviceIdentity;Landroid/content/pm/verifier/VerificationParams$Builder;)V",
-            onVerificationParams,
-            &g_callback_api_level)) {
-        LOGI("Hooked VerificationParams");
-    } else {
-        LOGW("Failed to hook VerificationParams");
-    }
-
-    // Hook VerifyingSession - all versions
-    if (g_verifyingSessionHook.hookMethod(
-            "com/android/server/pm/verifier/VerifyingSession",
-            "verify",
-            "(Landroid/content/pm/verifier/VerifierDeviceIdentity;Ljava/util/List;)V",
-            onVerifyingSession,
-            &g_callback_api_level)) {
-        LOGI("Hooked VerifyingSession.verify");
-    } else {
-        LOGW("Failed to hook VerifyingSession.verify");
-    }
-
-    // Hook StrictJarVerifier - all versions
-    if (g_strictJarVerifierHook.hookMethod(
-            "android/util/jar/StrictJarVerifier",
-            "verify",
-            "(Ljava/util/jar/JarFile;)V",
-            onStrictJarVerifier,
-            &g_callback_api_level)) {
-        LOGI("Hooked StrictJarVerifier.verify");
-    } else {
-        LOGW("Failed to hook StrictJarVerifier.verify");
+    // --- compressed resources.arsc ---
+    if (isAtLeast(api_level, API_R)) {
+        svlsplant::registerHandler(CONTAINS_ALLOCATED_TABLE, onContainsAllocatedTable);
+        jclass am = svutil::FindClassSafe(env, "android/content/res/AssetManager");
+        if (am) {
+            if (svlsplant::hookInstance(env, CONTAINS_ALLOCATED_TABLE, am,
+                                        "containsAllocatedTable", "()Z")) {
+                LOGI("hooked AssetManager.containsAllocatedTable");
+            } else {
+                svutil::ClearIfNeeded(env);
+            }
+            env->DeleteLocalRef(am);
+        }
     }
 
     LOGI("PackageManagerService hooks initialized for API %d", api_level);
 }
+
+} // namespace hooks
