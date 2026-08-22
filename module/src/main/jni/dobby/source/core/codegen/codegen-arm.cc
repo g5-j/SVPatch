@@ -7,10 +7,9 @@ namespace zz {
 namespace arm {
 
 void CodeGen::LiteralLdrBranch(uint32_t address) {
-  TurboAssembler *turbo_assembler_ = reinterpret_cast<TurboAssembler *>(this->assembler_);
-#define _ turbo_assembler_->
-  _ ldr(pc, MemOperand(pc, -4));
-  turbo_assembler_->code_buffer()->Emit<int32_t>((addr_t)address);
+  auto *assembler_ = static_cast<zz::arm::Assembler *>(this->assembler_);
+  assembler_->ldr(pc, MemOperand(pc, -4));
+  assembler_->code_buffer()->Emit<int32_t>((addr_t)address);
 }
 
 } // namespace arm

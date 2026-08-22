@@ -65,7 +65,18 @@ struct RelocDataLabel : PseudoLabel {
     return *(T *)data_;
   }
 
+  template <typename T> void setData(T value) {
+    *(T *)data_ = value;
+    data_size_ = sizeof(T);
+  }
+
   template <typename T> void fixupData(T value) {
     *(T *)data_ = value;
+  }
+
+  template <typename T> static RelocDataLabel *withData(T value) {
+    auto label = new RelocDataLabel();
+    label->setData(value);
+    return label;
   }
 };

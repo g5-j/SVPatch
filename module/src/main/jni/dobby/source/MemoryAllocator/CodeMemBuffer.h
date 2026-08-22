@@ -2,6 +2,17 @@
 
 #include "dobby/common.h"
 #include "MemoryAllocator.h"
+
+// upstream lost these typedefs when dropping CodeBuffer/code_buffer_*.h
+#if defined(TARGET_ARCH_ARM)
+#ifndef DOBBY_ARM_INST_TYPES_DEFINED
+#define DOBBY_ARM_INST_TYPES_DEFINED
+typedef uint32_t arm_inst_t;
+typedef uint16_t thumb1_inst_t;
+typedef uint32_t thumb2_inst_t;
+#endif
+#endif
+
 struct MemBuffer {
   uint8_t *buffer;
   uint32_t buffer_size;
@@ -141,7 +152,7 @@ struct CodeMemBuffer : MemBuffer {
   void RewriteInst(uint32_t offset, arm64_inst_t instr) {
     *reinterpret_cast<arm64_inst_t *>(data() + offset) = instr;
   }
-#elif defined(TARGET_ARCH_X86) || defined(TARGET_ARCH_X64)
+#elif defined(TARGET_ARCH_X86) || defined(TARGET_ARCH_X64) || defined(TARGET_ARCH_IA32)
   void FixBindLabel(int offset, int32_t disp) {
     Store(offset, disp);
   }

@@ -26,13 +26,12 @@ typedef struct {
   addr_t dst_vmaddr;
 
   CodeMemBlock *relocated;
-  CodeBuffer *relocated_buffer;
 
   ExecuteState start_state;
   ExecuteState curr_state;
   Assembler *curr_assembler;
   ThumbTurboAssembler *thumb_assembler;
-  TurboAssembler *arm_assembler;
+  ThumbTurboAssembler *arm_assembler;
 
   stl::unordered_map<addr_t, ExecuteState> execute_state_map;
 
@@ -140,7 +139,7 @@ uint32_t A32ExpandImm(uint32_t imm12) {
 }
 
 static void ARMRelocateSingleInsn(relo_ctx_t *ctx, int32_t insn) {
-  auto turbo_assembler_ = static_cast<TurboAssembler *>(ctx->curr_assembler);
+  auto turbo_assembler_ = static_cast<ThumbTurboAssembler *>(ctx->curr_assembler);
 #define _ turbo_assembler_->
 
   bool is_insn_relocated = false;
@@ -684,7 +683,7 @@ void gen_arm_relocate_code(relo_ctx_t *ctx) {
 
 #undef _
 #define _ turbo_assembler_->
-  auto turbo_assembler_ = static_cast<TurboAssembler *>(ctx->curr_assembler);
+  auto turbo_assembler_ = static_cast<ThumbTurboAssembler *>(ctx->curr_assembler);
 #define _ turbo_assembler_->
 
   auto relocated_buffer = turbo_assembler_->code_buffer();
@@ -693,12 +692,12 @@ void gen_arm_relocate_code(relo_ctx_t *ctx) {
 
   while (ctx->buffer_cursor < ctx->buffer + ctx->buffer_size) {
     uint32_t orig_off = ctx->buffer_cursor - ctx->buffer;
-    uint32_t relocated_off = relocated_buffer->GetBufferSize();
+    uint32_t relocated_off = relocated_buffer->size();
     ctx->relocated_offset_map[orig_off] = relocated_off;
 
     arm_inst_t insn = *(arm_inst_t *)ctx->buffer_cursor;
 
-    int last_relo_offset = turbo_assembler_->code_buffer()->GetBufferSize();
+    int last_relo_offset = turbo_assembler_->code_buffer()->size();
 
     ARMRelocateSingleInsn(ctx, insn);
     DEBUG_LOG("[arm] Relocate arm insn: 0x%x", insn);
@@ -731,7 +730,7 @@ void gen_thumb_relocate_code(relo_ctx_t *ctx) {
 
   while (ctx->buffer_cursor < ctx->buffer + ctx->buffer_size) {
     uint32_t orig_off = ctx->buffer_cursor - ctx->buffer;
-    uint32_t relocated_off = relocated_buffer->GetBufferSize();
+    uint32_t relocated_off = relocated_buffer->size();
     ctx->relocated_offset_map[orig_off] = relocated_off;
 
     // align nop
@@ -739,7 +738,7 @@ void gen_thumb_relocate_code(relo_ctx_t *ctx) {
 
     thumb2_inst_t insn = *(thumb2_inst_t *)ctx->buffer_cursor;
 
-    int last_relo_offset = relocated_buffer->GetBufferSize();
+    int last_relo_offset = relocated_buffer->size();
     if (is_thumb2(insn)) {
       Thumb2RelocateSingleInsn(ctx, (uint16_t)insn, (uint16_t)(insn >> 16));
       DEBUG_LOG("[arm] Relocate thumb2 insn: 0x%x", insn);
@@ -788,40 +787,30 @@ void GenRelocateCode(void *buffer, CodeMemBlock *origin, CodeMemBlock *relocated
   ctx.buffer = ctx.buffer_cursor = (uint8_t *)buffer;
   ctx.buffer_size = origin->size;
 
-  ctx.src_vmaddr = (addr_t)origin->addr;
+  ctx.src_vmaddr = (addr_t)origin->addr();
   ctx.dst_vmaddr = 0;
 
-  auto *relocated_buffer = new CodeBuffer();
-  ctx.relocated_buffer = relocated_buffer;
+  // one assembler instance for both ARM and Thumb phases, they share the same code buffer sequentially
+  ThumbTurboAssembler turbo_assembler_(0);
 
-  ThumbTurboAssembler thumb_turbo_assembler_(0, ctx.relocated_buffer);
-#define thumb_ thumb_turbo_assembler_.
-  TurboAssembler arm_turbo_assembler_(0, ctx.relocated_buffer);
-#define arm_ arm_turbo_assembler_.
-
-  if (ctx.start_state == ThumbExecuteState)
-    ctx.curr_assembler = &thumb_turbo_assembler_;
-  else
-    ctx.curr_assembler = &arm_turbo_assembler_;
+  ctx.curr_assembler = &turbo_assembler_;
 
 relocate_remain:
   if (ctx.curr_state == ThumbExecuteState) {
-    ctx.curr_assembler = &thumb_turbo_assembler_;
     gen_thumb_relocate_code(&ctx);
-    if (thumb_turbo_assembler_.GetExecuteState() == ARMExecuteState) {
+    if (turbo_assembler_.GetExecuteState() == ARMExecuteState) {
       // translate interrupt as execute state changed
       bool is_translate_interrupted = ctx.buffer_cursor < ctx.buffer + ctx.buffer_size;
       if (is_translate_interrupted) {
         // add nop to align ARM
-        if (thumb_turbo_assembler_.pc_offset() % 4)
-          thumb_turbo_assembler_.t1_nop();
+        if (turbo_assembler_.pc_offset() % 4)
+          turbo_assembler_.t1_nop();
         goto relocate_remain;
       }
     }
   } else {
-    ctx.curr_assembler = &arm_turbo_assembler_;
     gen_arm_relocate_code(&ctx);
-    if (arm_turbo_assembler_.GetExecuteState() == ThumbExecuteState) {
+    if (turbo_assembler_.GetExecuteState() == ThumbExecuteState) {
       bool is_translate_interrupted = ctx.buffer_cursor < ctx.buffer + ctx.buffer_size;
       // translate interrupt as execute state changed
       if (is_translate_interrupted) {
@@ -832,59 +821,40 @@ relocate_remain:
 
   // update origin
   int new_origin_len = (addr_t)ctx.buffer_cursor - (addr_t)ctx.buffer;
-  origin->reset(origin->addr, new_origin_len);
+  origin->reset(origin->addr(), new_origin_len);
 
   // TODO: if last insn is unlink branch, skip
   if (branch) {
     if (ctx.curr_state == ThumbExecuteState) {
       // branch to the rest of instructions
-      thumb_ AlignThumbNop();
-      thumb_ t2_ldr(pc, MemOperand(pc, 0));
+      turbo_assembler_.AlignThumbNop();
+      turbo_assembler_.t2_ldr(pc, MemOperand(pc, 0));
       // get the real branch address
-      thumb_ EmitAddress(origin->addr + origin->size + THUMB_ADDRESS_FLAG);
+      turbo_assembler_.EmitAddress(origin->addr() + origin->size + THUMB_ADDRESS_FLAG);
     } else {
       // branch to the rest of instructions
-      CodeGen codegen(&arm_turbo_assembler_);
+      CodeGen codegen(&turbo_assembler_);
       // get the real branch address
-      codegen.LiteralLdrBranch(origin->addr + origin->size);
+      codegen.LiteralLdrBranch(origin->addr() + origin->size);
     }
   }
 
   // fixup the insn branch into trampoline(has been modified)
-  arm_turbo_assembler_.RelocLabelFixup(&ctx.relocated_offset_map);
-  thumb_turbo_assembler_.RelocLabelFixup(&ctx.relocated_offset_map);
+  turbo_assembler_.RelocLabelFixup(&ctx.relocated_offset_map);
 
   // realize all the pseudo data label
-  thumb_turbo_assembler_.relocDataLabels();
-  arm_turbo_assembler_.relocDataLabels();
+  turbo_assembler_.relocDataLabels();
 
   // generate executable code
-  {
-    // assembler without specific memory address
-    auto relocated_mem = MemoryAllocator::SharedAllocator()->allocateExecMemory(relocated_buffer->GetBufferSize());
-    if (relocated_mem == nullptr)
-      return;
-
-    thumb_turbo_assembler_.SetRealizedAddress((void *)relocated_mem);
-    arm_turbo_assembler_.SetRealizedAddress((void *)relocated_mem);
-
-    AssemblyCode *code = NULL;
-    code = AssemblyCodeBuilder::FinalizeFromTurboAssembler(ctx.curr_assembler);
-    relocated->reset(code->addr, code->size);
-  }
+  auto relocated_block = AssemblerCodeBuilder::FinalizeFromTurboAssembler(ctx.curr_assembler);
+  if (relocated_block.addr() == 0)
+    return;
+  relocated->reset(relocated_block.addr(), relocated_block.size);
 
   // thumb
   if (ctx.start_state == ThumbExecuteState) {
     // add thumb address flag
-    relocated->reset(relocated->addr + THUMB_ADDRESS_FLAG, relocated->size);
-  }
-
-  // clean
-  {
-    thumb_turbo_assembler_.ClearCodeBuffer();
-    arm_turbo_assembler_.ClearCodeBuffer();
-
-    delete relocated_buffer;
+    relocated->reset(relocated->addr() + THUMB_ADDRESS_FLAG, relocated->size);
   }
 }
 

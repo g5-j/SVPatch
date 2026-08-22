@@ -6,44 +6,39 @@
 #include "core/assembler/assembler-arm.h"
 
 #include "TrampolineBridge/ClosureTrampolineBridge/ClosureTrampoline.h"
-
 using namespace zz;
 using namespace zz::arm;
 
-ClosureTrampolineEntry *ClosureTrampoline::CreateClosureTrampoline(void *carry_data, void *carry_handler) {
-  ClosureTrampolineEntry *tramp_entry = nullptr;
-  tramp_entry = new ClosureTrampolineEntry;
+asm_func_t get_closure_bridge_addr();
 
-#ifdef ENABLE_CLOSURE_TRAMPOLINE_TEMPLATE
-#define CLOSURE_TRAMPOLINE_SIZE (7 * 4)
-  // use closure trampoline template code, find the executable memory and patch it.
-  auto code = AssemblyCodeBuilder::FinalizeCodeFromAddress(closure_trampoline_template, CLOSURE_TRAMPOLINE_SIZE);
-#else
-// use assembler and codegen modules instead of template_code
-#include "TrampolineBridge/ClosureTrampolineBridge/ClosureTrampoline.h"
-#define _ turbo_assembler_.
+ClosureTrampoline *GenerateClosureTrampoline(void *carry_data, void *carry_handler) {
+  auto closure_tramp = new ClosureTrampoline(CLOSURE_TRAMPOLINE_ARM, CodeMemBlock{}, carry_data, carry_handler);
+
   TurboAssembler turbo_assembler_(0);
+#define _ turbo_assembler_.
 
-  PseudoLabel entry_label(0);
-  PseudoLabel forward_bridge_label(0);
+  PseudoLabel entry_label;
+  PseudoLabel forward_bridge_label;
 
   _ Ldr(r12, &entry_label);
   _ Ldr(pc, &forward_bridge_label);
   _ bindLabel(&entry_label);
-  _ EmitAddress((uint32_t)(uintptr_t)tramp_entry);
+  _ EmitAddress((uint32_t)(uintptr_t)carry_data);
   _ bindLabel(&forward_bridge_label);
   _ EmitAddress((uint32_t)(uintptr_t)get_closure_bridge_addr());
 
-  auto closure_tramp = AssemblyCodeBuilder::FinalizeFromTurboAssembler(&turbo_assembler_);
-  tramp_entry->address = (void *)closure_tramp->addr;
-  tramp_entry->size = closure_tramp->size;
-  tramp_entry->carry_data = carry_data;
-  tramp_entry->carry_handler = carry_handler;
+  // bind all labels
+  _ relocDataLabels();
 
-  delete closure_tramp;
+  auto block = AssemblerCodeBuilder::FinalizeFromTurboAssembler(&turbo_assembler_);
+  if (block.addr() == 0) {
+    delete closure_tramp;
+    return nullptr;
+  }
+  closure_tramp->buffer = block;
 
-  return tramp_entry;
-#endif
+  DEBUG_LOG("[closure trampoline] code at %p", block.addr());
+  return closure_tramp;
 }
 
 #endif

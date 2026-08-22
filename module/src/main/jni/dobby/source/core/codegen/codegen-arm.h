@@ -10,7 +10,7 @@ namespace arm {
 
 class CodeGen : public CodeGenBase {
 public:
-  CodeGen(TurboAssembler *turbo_assembler) : CodeGenBase(turbo_assembler) {
+  CodeGen(AssemblerBase *assembler) : CodeGenBase(assembler) {
   }
 
   void LiteralLdrBranch(uint32_t address);

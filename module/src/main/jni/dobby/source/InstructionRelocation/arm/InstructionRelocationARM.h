@@ -7,53 +7,10 @@
 namespace zz {
 namespace arm {
 
-// thumb1/thumb2 pseudo label type, only support Thumb1-Ldr | Thumb2-Ldr
-enum ref_label_type_t { kThumb1Ldr, kThumb2LiteralLdr };
-
-// custom thumb pseudo label for thumb/thumb2
+// custom thumb pseudo label
 class ThumbPseudoLabel : public PseudoLabel {
 public:
   ThumbPseudoLabel(addr_t addr) : PseudoLabel(addr) {
-  }
-
-  // fix the instruction which not link to the label yet.
-  void link_confused_instructions(CodeBuffer *buffer) {
-    CodeBuffer *_buffer;
-    if (buffer)
-      _buffer = buffer;
-
-    for (auto &ref_label_insn : ref_insts) {
-      // instruction offset to label
-      thumb2_inst_t insn = _buffer->LoadThumb2Inst(ref_label_insn.pc_offset);
-      thumb1_inst_t insn1 = _buffer->LoadThumb1Inst(ref_label_insn.pc_offset);
-      thumb1_inst_t insn2 = _buffer->LoadThumb1Inst(ref_label_insn.pc_offset + sizeof(thumb1_inst_t));
-
-      switch (ref_label_insn.link_type) {
-      case kThumb1Ldr: {
-        UNREACHABLE();
-      } break;
-      case kThumb2LiteralLdr: {
-        int64_t pc = ref_label_insn.pc_offset + Thumb_PC_OFFSET;
-        assert(pc % 4 == 0);
-        int32_t imm12 = pos() - pc;
-
-        if (imm12 > 0) {
-          set_bit(insn1, 7, 1);
-        } else {
-          set_bit(insn1, 7, 0);
-          imm12 = -imm12;
-        }
-        set_bits(insn2, 0, 11, imm12);
-        _buffer->RewriteThumb1Inst(ref_label_insn.pc_offset, insn1);
-        _buffer->RewriteThumb1Inst(ref_label_insn.pc_offset + Thumb1_INST_LEN, insn2);
-
-        DEBUG_LOG("[thumb label link] insn offset %d link offset %d", ref_label_insn.pc_offset, imm12);
-      } break;
-      default:
-        UNREACHABLE();
-        break;
-      }
-    }
   }
 };
 
@@ -84,12 +41,8 @@ public:
     this->SetExecuteState(ThumbExecuteState);
   }
 
-  ThumbAssembler(void *address, CodeBuffer *buffer) : Assembler(address, buffer) {
-    this->SetExecuteState(ThumbExecuteState);
-  }
-
   void EmitInt16(int16_t val) {
-    buffer_->Emit16(val);
+    code_buffer_.Emit<int16_t>(val);
   }
 
   void Emit2Int16(int16_t val1, int16_t val2) {
@@ -98,7 +51,7 @@ public:
   }
 
   void EmitAddress(uint32_t value) {
-    buffer_->Emit<int32_t>(value);
+    code_buffer_.Emit<int32_t>(value);
   }
 
   // =====
@@ -221,42 +174,26 @@ public:
   ThumbTurboAssembler(void *address) : ThumbAssembler(address) {
   }
 
-  ThumbTurboAssembler(void *address, CodeBuffer *buffer) : ThumbAssembler(address, buffer) {
-  }
-
   ~ThumbTurboAssembler() {
   }
 
   void T1_Ldr(Register rt, ThumbPseudoLabel *label) {
     UNREACHABLE();
-
-// t1_ldr: rt can't be PC register
-// ===
-#if 0
-    if (label->is_bound()) {
-      const int64_t dest = label->pos() - buffer_.Size();
-      ldr(rt, MemOperand(pc, dest));
-    } else {
-      // record this ldr, and fix later.
-      label->link_to(buffer_.Size(), ThumbPseudoLabel::kThumb1Ldr);
-      ldr(rt, MemOperand(pc, 0));
-    }
-#endif
   }
 
   void T2_Ldr(Register rt, ThumbPseudoLabel *label) {
-    if (label->pos()) {
-      int offset = label->pos() - buffer_->buffer_size();
+    if (label->pos) {
+      int offset = label->pos - code_buffer_.size();
       t2_ldr(rt, MemOperand(pc, offset));
     } else {
       // record this ldr, and fix later.
-      label->link_to(kThumb2LiteralLdr, buffer_->buffer_size());
+      label->link_to(kThumb2LiteralLdr, code_buffer_.size());
       t2_ldr(rt, MemOperand(pc, 0));
     }
   }
 
   void AlignThumbNop() {
-    addr32_t pc = this->code_buffer()->buffer_size() + (uintptr_t)GetRealizedAddress();
+    addr32_t pc = code_buffer_.size() + (uintptr_t)fixed_addr;
     if (pc % Thumb2_INST_LEN) {
       t1_nop();
     } else {
@@ -265,8 +202,8 @@ public:
 
   // ---
 
-  void bindLabel(ThumbPseudoLabel *label) {
-    const addr_t bound_pc = buffer_->buffer_size();
+  void bindLabel(PseudoLabel *label) {
+    const addr_t bound_pc = code_buffer_.size();
     label->bind_to(bound_pc);
     // If some instructions have been wrote, before the label bound, we need link these `confused` instructions
     if (label->has_confused_instructions()) {
@@ -277,11 +214,11 @@ public:
   void relocDataLabels() {
     for (auto *data_label : data_labels_) {
       bindLabel(data_label);
-      reinterpret_cast<CodeMemBuffer *>(buffer_)->EmitBuffer(data_label->data_, data_label->data_size_);
+      code_buffer_.EmitBuffer(data_label->data_, data_label->data_size_);
     }
   }
 
-  void AppendRelocLabel(ThumbRelocLabelEntry *label) {
+  void AppendRelocLabel(RelocDataLabel *label) {
     data_labels_.push_back(label);
   }
 
@@ -296,7 +233,7 @@ public:
   }
 
 private:
-  stl::vector<ThumbRelocLabelEntry *> data_labels_;
+  stl::vector<RelocDataLabel *> data_labels_;
 };
 
 #if 0

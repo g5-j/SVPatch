@@ -6,12 +6,15 @@
 #include "core/arch/arm/registers-arm.h"
 #include "core/assembler/assembler.h"
 
-#include "MemoryAllocator/CodeBuffer/code_buffer_arm.h"
+#include "MemoryAllocator/CodeMemBuffer.h"
 
 enum ref_label_type_t { kLdrLiteral };
 
 namespace zz {
 namespace arm {
+
+// thumb pseudo label types, only support Thumb2-Ldr literal
+enum thumb_ref_label_type_t { kThumb1Ldr, kThumb2LiteralLdr };
 
 // ARM design had a 3-stage pipeline (fetch-decode-execute)
 #define ARM_PC_OFFSET 8
@@ -185,20 +188,8 @@ private:
   ExecuteState execute_state_;
 
 public:
-  Assembler(void *address) : AssemblerBase(address) {
+  Assembler(void *address) : AssemblerBase((addr_t)address) {
     execute_state_ = ARMExecuteState;
-    buffer_ = new CodeBuffer();
-  }
-
-  // shared_ptr is better choice
-  // but we can't use it at kernelspace
-  Assembler(void *address, CodeBuffer *buffer) : AssemblerBase(address) {
-    execute_state_ = ARMExecuteState;
-    buffer_ = buffer;
-  }
-
-  void ClearCodeBuffer() {
-    buffer_ = NULL;
   }
 
 public:
@@ -209,14 +200,21 @@ public:
     return execute_state_;
   }
 
-  void SetRealizedAddress(void *address) {
-    DCHECK_EQ(0, reinterpret_cast<uint64_t>(address) % 4);
-    AssemblerBase::SetRealizedAddress(address);
-  }
-
   void EmitARMInst(arm_inst_t instr);
 
   void EmitAddress(uint32_t value);
+
+  // load the label value(rt can be pc as well, means branch)
+  void Ldr(Register rt, PseudoLabel *label) {
+    if (label->pos) {
+      int offset = label->pos - code_buffer_.size();
+      ldr(rt, MemOperand(pc, offset));
+    } else {
+      // record this ldr, and fix later.
+      label->link_to(kLdrLiteral, code_buffer_.size());
+      ldr(rt, MemOperand(pc, 0));
+    }
+  }
 
 public:
   void sub(Register rd, Register rn, const Operand &operand) {
@@ -239,7 +237,7 @@ public:
 
     encoding |= Rn(rn);
 
-    buffer_->EmitARMInst(encoding);
+    code_buffer_.EmitARMInst(encoding);
   }
 
   void ldr(Register rt, const MemOperand &operand) {
@@ -255,7 +253,7 @@ public:
   void load_store(uint32_t encoding, Condition cond, Register rt, const MemOperand &operand) {
     encoding |= (cond << kConditionShift);
     encoding |= Rt(rt) | OpEncode::MemOperand(operand);
-    buffer_->EmitARMInst(encoding);
+    code_buffer_.EmitARMInst(encoding);
   }
 
   void mov(Register rd, const Operand &operand) {
@@ -266,7 +264,7 @@ public:
     uint32_t encoding = 0x01a00000;
     encoding |= (cond << kConditionShift);
     encoding |= Rd(rd) | OpEncode::Operand(operand);
-    buffer_->EmitARMInst(encoding);
+    code_buffer_.EmitARMInst(encoding);
   }
 
   // Branch instructions.
@@ -278,7 +276,7 @@ public:
     encoding |= (cond << kConditionShift);
     uint32_t imm24 = bits(branch_offset >> 2, 0, 23);
     encoding |= imm24;
-    buffer_->EmitARMInst(encoding);
+    code_buffer_.EmitARMInst(encoding);
   }
 
   void bl(int branch_offset) {
@@ -289,7 +287,7 @@ public:
     encoding |= (cond << kConditionShift);
     uint32_t imm24 = bits(branch_offset >> 2, 0, 23);
     encoding |= imm24;
-    buffer_->EmitARMInst(encoding);
+    code_buffer_.EmitARMInst(encoding);
   }
 
   void blx(int branch_offset) {
@@ -314,39 +312,12 @@ public:
   ~TurboAssembler() {
   }
 
-  TurboAssembler(void *address, CodeBuffer *buffer) : Assembler(address, buffer) {
-  }
-
-  void Ldr(Register rt, PseudoLabel *label) {
-    if (label->pos()) {
-      int offset = label->pos() - buffer_->buffer_size();
-      ldr(rt, MemOperand(pc, offset));
-    } else {
-      // record this ldr, and fix later.
-      label->link_to(kLdrLiteral, buffer_->buffer_size());
-      ldr(rt, MemOperand(pc, 0));
-    }
-  }
-
   void CallFunction(ExternalReference function) {
     // trick: use bl to replace lr register
     bl(0);
     b(4);
     ldr(pc, MemOperand(pc, -4));
-    buffer_->Emit<int32_t>((uint32_t)(uintptr_t)function.address());
-  }
-
-  void Move32Immeidate(Register rd, const Operand &x, Condition cond = AL) {
-  }
-
-  void RelocLabelFixup(stl::unordered_map<off_t, off_t> *relocated_offset_map) {
-    for (auto *data_label : data_labels_) {
-      auto val = data_label->data<int32_t>();
-      auto iter = relocated_offset_map->find(val);
-      if (iter != relocated_offset_map->end()) {
-        data_label->fixupData<int32_t>(iter->second);
-      }
-    }
+    code_buffer_.Emit<int32_t>((uint32_t)(uintptr_t)function.address);
   }
 };
 
