@@ -27,6 +27,7 @@
 using zygisk::Api;
 using zygisk::AppSpecializeArgs;
 using zygisk::ServerSpecializeArgs;
+using namespace hooks;
 
 // Forward declarations
 namespace hooks {
@@ -45,7 +46,8 @@ static bool g_app_hooks_installed = false;
 static bool g_system_hooks_installed = false;
 static int g_api_level = 0;
 
-// Configuration
+// Configuration (declared in namespace hooks via hooks.h)
+namespace hooks {
 struct Config {
     bool bypass_signature_verification = true;
     bool allow_downgrade = true;
@@ -54,6 +56,7 @@ struct Config {
     bool disable_verification_agent = true;
     bool bypass_permission_signature_check = true;
 } g_config;
+}
 
 // Helper: Check if we should hook this process
 static bool shouldHookApp(const char *nice_name) {

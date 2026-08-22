@@ -28,6 +28,8 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 # Source files
 set(SVPATCH_SOURCES
     SVPatch.cpp
+    lsplant.cpp
+    dobby.cpp
     hooks/signature_verification.cpp
     hooks/apk_verifier.cpp
     hooks/downgrade_bypass.cpp
