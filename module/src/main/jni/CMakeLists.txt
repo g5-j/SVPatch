@@ -24,6 +24,9 @@ set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,--gc-sections -W
 # ---------------------------------------------------------------------------
 set(DOBBY_GENERATE_SHARED OFF CACHE INTERNAL "" FORCE)
 set(DOBBY_DEBUG OFF CACHE INTERNAL "" FORCE)
+# builtin-plugin/SymbolResolver is not vendored (submodule omitted);
+# nothing here uses DobbySymbolResolver — ART symbols resolve via ElfImg.
+set(Plugin.SymbolResolver OFF CACHE INTERNAL "" FORCE)
 add_subdirectory(dobby) # -> dobby_static
 
 # ---------------------------------------------------------------------------
