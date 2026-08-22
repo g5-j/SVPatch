@@ -83,21 +83,30 @@ static void parseConfig() {
     std::string json = ss.str();
     if (json.size() > 8192) return;
 
-    auto flag_off = [&json](const char *key) {
-        std::string needle = std::string("\"") + key + "\":false";
-        return json.find(needle) != std::string::npos;
+    // Remove whitespace to handle both "key":true and "key": true
+    std::string compact;
+    compact.reserve(json.size());
+    for (char c : json) {
+        if (!std::isspace(static_cast<unsigned char>(c))) compact.push_back(c);
+    }
+
+    auto get_bool = [&compact](const char *key) -> int {
+        std::string key_prefix = std::string("\"") + key + "\":";
+        size_t pos = compact.find(key_prefix);
+        if (pos == std::string::npos) return -1; // key not found
+        pos += key_prefix.size();
+        if (pos + 4 <= compact.size() && compact.compare(pos, 4, "true") == 0) return 1;
+        if (pos + 5 <= compact.size() && compact.compare(pos, 5, "false") == 0) return 0;
+        return -1;
     };
 
-    if (flag_off("bypass_signature_verification"))
-        g_config.bypass_signature_verification = false;
-    if (flag_off("allow_downgrade")) g_config.allow_downgrade = false;
-    if (flag_off("bypass_digest_check")) g_config.bypass_digest_check = false;
-    if (flag_off("use_previous_signatures"))
-        g_config.use_previous_signatures = false;
-    if (flag_off("disable_verification_agent"))
-        g_config.disable_verification_agent = false;
-    if (flag_off("bypass_permission_signature_check"))
-        g_config.bypass_permission_signature_check = false;
+    int v;
+    if ((v = get_bool("bypass_signature_verification")) != -1) g_config.bypass_signature_verification = v;
+    if ((v = get_bool("allow_downgrade")) != -1) g_config.allow_downgrade = v;
+    if ((v = get_bool("bypass_digest_check")) != -1) g_config.bypass_digest_check = v;
+    if ((v = get_bool("use_previous_signatures")) != -1) g_config.use_previous_signatures = v;
+    if ((v = get_bool("disable_verification_agent")) != -1) g_config.disable_verification_agent = v;
+    if ((v = get_bool("bypass_permission_signature_check")) != -1) g_config.bypass_permission_signature_check = v;
 
     LOGI("Config loaded from %s", path);
 }
