@@ -15,6 +15,7 @@ from pathlib import Path
 # Project paths
 ROOT_DIR = Path(__file__).parent.absolute()
 MODULE_DIR = ROOT_DIR / "module"
+JNI_DIR = MODULE_DIR / "src" / "main" / "jni"
 BUILD_DIR = ROOT_DIR / "build"
 RELEASE_DIR = ROOT_DIR / "release"
 ZYGISK_DIR = ROOT_DIR / "zygisk"
@@ -80,7 +81,7 @@ def build_abi(abi, ndk_path, clean=False):
         f"-DANDROID_ABI={abi}",
         "-DANDROID_PLATFORM=android-26",
         "-DCMAKE_BUILD_TYPE=Release",
-        str(MODULE_DIR)
+        str(JNI_DIR)
     ]
 
     if not run_cmd(" ".join(cmake_cmd), cwd=build_abi_dir):
