@@ -31,8 +31,15 @@ using zygisk::AppSpecializeArgs;
 using zygisk::ServerSpecializeArgs;
 
 namespace hooks {
-// Configuration defaults (overridden by config.json at hook time)
-Config g_config{};
+// Configuration defaults — enabled unless config.json explicitly disables.
+Config g_config{
+    .bypass_signature_verification = true,
+    .allow_downgrade = true,
+    .bypass_digest_check = true,
+    .use_previous_signatures = true,
+    .disable_verification_agent = true,
+    .bypass_permission_signature_check = true,
+};
 } // namespace hooks
 
 using namespace hooks;
