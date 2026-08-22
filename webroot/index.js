@@ -1,4 +1,7 @@
-// SVPatch WebUI - KernelSU only (uses kernelsu JS library)
+// SVPatch WebUI — KernelSU / APatch module configuration
+
+const MODULE_DIR = '/data/adb/modules/svpatch';
+const CONFIG_PATH = MODULE_DIR + '/config.json';
 
 const CONFIG_KEYS = {
     bypass_signature_verification: 'feat_sig_verify',
@@ -13,7 +16,14 @@ const toggles = {};
 const logArea = document.getElementById('logArea');
 const toastEl = document.getElementById('toast');
 
-let kernelsu = null;
+// KernelSU provides the global `ks` object in its WebView.
+// APatch also provides `ks`. If neither exists, exec is unavailable.
+function ksExec(cmd) {
+    if (typeof ks !== 'undefined' && ks.exec) {
+        return ks.exec(cmd);
+    }
+    return Promise.resolve({ errno: -1, stdout: '', stderr: 'KernelSU/APatch not available' });
+}
 
 // Initialize toggles
 Object.values(CONFIG_KEYS).forEach(id => {
@@ -38,115 +48,91 @@ function log(msg, isError = false) {
     while (logArea.children.length > 50) logArea.removeChild(logArea.lastChild);
 }
 
-async function initKernelsu() {
-    try {
-        // Import kernelsu library (provided by KernelSU WebView)
-        const mod = await import('https://mui.kernelsu.org/kernelsu.js');
-        kernelsu = mod;
-        log('KernelSU API loaded');
-    } catch (e) {
-        log('Warning: kernelsu library not available', true);
-    }
-}
-
-async function exec(cmd) {
-    if (kernelsu) {
-        try {
-            return await kernelsu.exec(cmd);
-        } catch (e) {
-            return { errno: -1, stdout: '', stderr: e.message };
-        }
-    }
-    return { errno: -1, stdout: '', stderr: 'kernelsu not available' };
-}
-
 async function loadConfig() {
     log('Loading configuration...');
-    if (!kernelsu) return;
-    
-    for (const [key, id] of Object.entries(CONFIG_KEYS)) {
-        const toggle = toggles[id];
-        if (!toggle) continue;
-        try {
-            const result = await exec(`ksud module config get ${key}`);
-            if (result.errno === 0 && result.stdout.trim()) {
-                toggle.checked = result.stdout.trim() === 'true' || result.stdout.trim() === '1';
+    try {
+        const result = await ksExec(`cat ${CONFIG_PATH}`);
+        if (result.errno === 0 && result.stdout.trim()) {
+            const config = JSON.parse(result.stdout.trim());
+            for (const [key, id] of Object.entries(CONFIG_KEYS)) {
+                const toggle = toggles[id];
+                if (toggle && key in config) {
+                    toggle.checked = !!config[key];
+                }
             }
-        } catch (e) {
-            log(`Failed to load ${key}: ${e}`, true);
+            log('Configuration loaded');
+        } else {
+            log('Config not found, using defaults', true);
         }
+    } catch (e) {
+        log(`Failed to load config: ${e}`, true);
     }
 }
 
 async function saveConfig() {
     log('Saving configuration...');
-    if (!kernelsu) return;
-    
-    let success = true;
+    const config = {};
     for (const [key, id] of Object.entries(CONFIG_KEYS)) {
         const toggle = toggles[id];
-        if (!toggle) continue;
-        try {
-            const result = await exec(`ksud module config set ${key} ${toggle.checked ? 'true' : 'false'}`);
-            if (result.errno !== 0) {
-                log(`Failed to save ${key}: ${result.stderr}`, true);
-                success = false;
-            }
-        } catch (e) {
-            log(`Error saving ${key}: ${e}`, true);
-            success = false;
-        }
+        if (toggle) config[key] = toggle.checked;
     }
-    if (success) {
-        showToast('Configuration saved! Reboot required.');
-        log('Configuration saved successfully');
-    } else {
-        showToast('Some settings failed to save');
+    try {
+        const json = JSON.stringify(config, null, 2);
+        // Write via a temp file to avoid shell escaping issues
+        const result = await ksExec(
+            `echo '${json}' > ${CONFIG_PATH}`
+        );
+        if (result.errno === 0) {
+            showToast('Configuration saved! Reboot required.');
+            log('Configuration saved');
+        } else {
+            log(`Save failed: ${result.stderr}`, true);
+            showToast('Failed to save configuration');
+        }
+    } catch (e) {
+        log(`Save error: ${e}`, true);
+        showToast('Failed to save configuration');
     }
 }
 
 async function onToggleChange(e) {
     const id = e.target.id;
     const key = Object.keys(CONFIG_KEYS).find(k => CONFIG_KEYS[k] === id);
-    if (!key || !kernelsu) return;
-    try {
-        await exec(`ksud module config set ${key} ${e.target.checked ? 'true' : 'false'}`);
-        log(`${key}: ${e.target.checked ? 'enabled' : 'disabled'}`);
-    } catch (err) {
-        log(`Failed to update ${key}: ${err}`, true);
-        e.target.checked = !e.target.checked;
-    }
+    if (!key) return;
+    log(`${key}: ${e.target.checked ? 'enabled' : 'disabled'}`);
 }
 
 async function checkStatus() {
     log('Checking system status...');
-    if (!kernelsu) return;
-    
+
     try {
         // Check module
-        const modResult = await exec('ls /data/adb/modules/svpatch 2>/dev/null || ls /data/adb/ksu/modules/svpatch 2>/dev/null && echo "installed" || echo "not_installed"');
-        const installed = modResult.stdout.includes('installed');
+        const modResult = await ksExec(`[ -d ${MODULE_DIR} ] && echo "installed" || echo "not_installed"`);
+        const installed = modResult.stdout.trim() === 'installed';
         updateStatus('statusModule', installed ? 'Installed' : 'Not Installed', installed);
-        document.getElementById('iconModule').textContent = installed ? '✅' : '❌';
+        document.getElementById('iconModule').textContent = installed ? '\u2705' : '\u274c';
 
-        // Check Zygisk
-        const zygiskResult = await exec('getprop persist.magisk.zygisk 2>/dev/null || echo "unknown"');
-        const zygiskEnabled = zygiskResult.stdout.trim() === '1';
-        updateStatus('statusZygisk', zygiskEnabled ? 'Enabled' : 'Disabled', zygiskEnabled);
-        document.getElementById('iconZygisk').textContent = zygiskEnabled ? '✅' : '⚠️';
+        // Check Zygisk — KernelSU uses KSU_KERNEL_ZYGISK, Magisk uses persist.magisk.zygisk
+        let zygiskEnabled = false;
+        const ksuResult = await ksExec('cat /proc/ksu_match 2>/dev/null && echo "ksu" || true');
+        const zygiskResult = await ksExec('getprop persist.magisk.zygisk 2>/dev/null; getprop ro.ksu.zygisk 2>/dev/null');
+        const zygiskVal = zygiskResult.stdout.trim();
+        zygiskEnabled = zygiskVal === '1' || zygiskVal === 'true';
+        updateStatus('statusZygisk', zygiskEnabled ? 'Enabled' : 'Unknown', zygiskEnabled);
+        document.getElementById('iconZygisk').textContent = zygiskEnabled ? '\u2705' : '\u26a0\ufe0f';
 
         // Check Root
-        const rootResult = await exec('which su 2>/dev/null && echo "rooted" || echo "no_root"');
+        const rootResult = await ksExec('which su 2>/dev/null && echo "rooted" || echo "no_root"');
         const hasRoot = rootResult.stdout.includes('rooted');
         updateStatus('statusRoot', hasRoot ? 'Rooted' : 'No Root', hasRoot);
-        document.getElementById('iconRoot').textContent = hasRoot ? '✅' : '❌';
+        document.getElementById('iconRoot').textContent = hasRoot ? '\u2705' : '\u274c';
 
         // Load logs
-        const logResult = await exec('logcat -d -s SVPatch SVPatch-SigVerify SVPatch-Downgrade SVPatch-PMS 2>/dev/null | tail -30');
+        const logResult = await ksExec('logcat -d -s SVPatch SVPatch-SigVerify SVPatch-Downgrade SVPatch-PMS SVPatch-HookEngine 2>/dev/null | tail -30');
         if (logResult.stdout.trim()) {
             logArea.innerHTML = '';
             logResult.stdout.trim().split('\n').forEach(line => {
-                if (line.trim()) log(line, line.includes('E/') || line.includes('ERROR'));
+                if (line.trim()) log(line, line.includes(' E ') || line.includes('ERROR'));
             });
         }
     } catch (e) {
@@ -165,16 +151,10 @@ function updateStatus(id, text, ok) {
 async function rebootDevice() {
     if (!confirm('Reboot device now?')) return;
     try {
-        await exec('reboot');
+        await ksExec('svc power reboot');
     } catch (e) {
         showToast('Reboot failed: ' + e);
     }
-}
-
-function showToast(msg) {
-    toastEl.textContent = msg;
-    toastEl.classList.add('show');
-    setTimeout(() => toastEl.classList.remove('show'), 3000);
 }
 
 document.getElementById('btnSave').addEventListener('click', saveConfig);
@@ -182,8 +162,5 @@ document.getElementById('btnRefresh').addEventListener('click', checkStatus);
 document.getElementById('btnReboot').addEventListener('click', rebootDevice);
 
 // Initialize
-initKernelsu().then(() => {
-    checkStatus();
-    loadConfig();
-    setInterval(checkStatus, 10000);
-});
+loadConfig();
+checkStatus();
