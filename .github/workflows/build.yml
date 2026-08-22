@@ -24,23 +24,9 @@ jobs:
           submodules: recursive
 
       - name: Setup Android NDK
-        uses: android-actions/setup-ndk@v2
+        uses: android-actions/setup-android@v3
         with:
           ndk-version: r26c
-
-      - name: Cache NDK
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.android
-            /opt/android-ndk
-          key: ndk-${{ runner.os }}-${{ hashFiles('**/build.py') }}
-          restore-keys: |
-            ndk-${{ runner.os }}-
-
-      - name: Install Python dependencies
-        run: |
-          python3 -m pip install --upgrade pip
 
       - name: Build for ${{ matrix.abi }}
         env:
@@ -125,4 +111,3 @@ jobs:
           echo "Build failed for ${{ github.repository }}"
           echo "Commit: ${{ github.sha }}"
           echo "Workflow: ${{ github.workflow }}"
-          # Add webhook/email/slack notification here if needed
