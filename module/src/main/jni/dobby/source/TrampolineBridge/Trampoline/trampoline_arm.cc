@@ -56,7 +56,7 @@ Trampoline *GenerateNormalTrampolineBuffer(addr_t from, addr_t to) {
   }
 }
 
-Trampoline *GenerateNearTrampolineBuffer(InterceptRouting *routing, addr_t src, addr_t dst) {
+Trampoline *GenerateNearTrampolineBuffer(addr_t src, addr_t dst) {
   return NULL;
 }
 
