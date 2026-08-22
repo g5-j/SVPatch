@@ -27,7 +27,6 @@
 using zygisk::Api;
 using zygisk::AppSpecializeArgs;
 using zygisk::ServerSpecializeArgs;
-using namespace hooks;
 
 // Forward declarations
 namespace hooks {
@@ -38,15 +37,7 @@ namespace hooks {
     void cleanup();
 }
 
-// Global state
-static Api *g_api = nullptr;
-static JNIEnv *g_env = nullptr;
-static std::mutex g_hooks_mutex;
-static bool g_app_hooks_installed = false;
-static bool g_system_hooks_installed = false;
-static int g_api_level = 0;
-
-// Configuration (declared in namespace hooks via hooks.h)
+// Configuration (declared extern in hooks.h)
 namespace hooks {
 struct Config {
     bool bypass_signature_verification = true;
@@ -57,6 +48,16 @@ struct Config {
     bool bypass_permission_signature_check = true;
 } g_config;
 }
+
+using namespace hooks;
+
+// Global state
+static Api *g_api = nullptr;
+static JNIEnv *g_env = nullptr;
+static std::mutex g_hooks_mutex;
+static bool g_app_hooks_installed = false;
+static bool g_system_hooks_installed = false;
+static int g_api_level = 0;
 
 // Helper: Check if we should hook this process
 static bool shouldHookApp(const char *nice_name) {

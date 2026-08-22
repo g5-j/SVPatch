@@ -7,6 +7,7 @@
 #include <jni.h>
 #include <android/log.h>
 #include <string>
+#include <cstring>
 #include "lsplant.h"
 #include "hooks.h"
 
