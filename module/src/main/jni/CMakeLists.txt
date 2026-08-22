@@ -53,8 +53,11 @@ set(SVPATCH_SOURCES
 
 add_library(SVPatch SHARED ${SVPATCH_SOURCES})
 
+# Vendored headers as SYSTEM: their warnings must not trip -Werror
 target_include_directories(SVPatch PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
+)
+target_include_directories(SVPatch SYSTEM PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/dobby/include
     ${CMAKE_CURRENT_SOURCE_DIR}/lsplant/jni/include
     ${CMAKE_CURRENT_SOURCE_DIR}/lsplant/jni
