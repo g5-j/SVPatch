@@ -2,6 +2,7 @@
 
 #include <jni.h>
 
+#include <functional>
 #include <string_view>
 
 /// \namespace namespace of LSPlant
