@@ -18,6 +18,7 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 using namespace lsplant;
+using hooks::g_config;
 
 // Global hooks
 static Hook g_verifyV1SignatureHook;
@@ -41,8 +42,18 @@ static jobject createFakeSigningDetails(JNIEnv *env, int api_level) {
 
     // Create dummy signature byte array (self-signed cert)
     jbyteArray dummyCert = env->NewByteArray(20);
-    jbyte dummyData[20] = {0x30, 0x82, 0x01, 0x22, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86,
-                           0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b, 0x05, 0x00, 0x03};
+    const jbyte dummyData[20] = {
+        static_cast<jbyte>(0x30), static_cast<jbyte>(0x82),
+        static_cast<jbyte>(0x01), static_cast<jbyte>(0x22),
+        static_cast<jbyte>(0x30), static_cast<jbyte>(0x0d),
+        static_cast<jbyte>(0x06), static_cast<jbyte>(0x09),
+        static_cast<jbyte>(0x2a), static_cast<jbyte>(0x86),
+        static_cast<jbyte>(0x48), static_cast<jbyte>(0x86),
+        static_cast<jbyte>(0xf7), static_cast<jbyte>(0x0d),
+        static_cast<jbyte>(0x01), static_cast<jbyte>(0x01),
+        static_cast<jbyte>(0x0b), static_cast<jbyte>(0x05),
+        static_cast<jbyte>(0x00), static_cast<jbyte>(0x03)
+    };
     env->SetByteArrayRegion(dummyCert, 0, 20, dummyData);
 
     // Signature(byte[] signature)
