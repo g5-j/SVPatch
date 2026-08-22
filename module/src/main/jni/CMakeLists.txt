@@ -28,6 +28,9 @@ set(DOBBY_DEBUG OFF CACHE INTERNAL "" FORCE)
 # nothing here uses DobbySymbolResolver — ART symbols resolve via ElfImg.
 set(Plugin.SymbolResolver OFF CACHE INTERNAL "" FORCE)
 add_subdirectory(dobby) # -> dobby_static
+if(TARGET dobby) # shared lib is built unconditionally at this Dobby tag
+  set_target_properties(dobby PROPERTIES EXCLUDE_FROM_ALL TRUE)
+endif()
 
 # ---------------------------------------------------------------------------
 # LSPlant (ART Java method hooking engine, v5.1, plain-header flavor)

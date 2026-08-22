@@ -55,9 +55,10 @@ adrp TMP_REG_0, cdecl(common_closure_bridge_handler)@PAGE
 add TMP_REG_0, TMP_REG_0, cdecl(common_closure_bridge_handler)@PAGEOFF
 #else
 // ELF/Android: @PAGE/@PAGEOFF are Mach-O-only symbol kinds; NDK clang's
-// integrated assembler rejects them. Use standard ADRP+ADD :lo12: relocs.
-adrp TMP_REG_0, cdecl(common_closure_bridge_handler)
-add TMP_REG_0, TMP_REG_0, :lo12:cdecl(common_closure_bridge_handler)
+// integrated assembler rejects them. The handler is a default-visibility
+// inline function (preemptible in shared links), so bind through the GOT.
+adrp TMP_REG_0, :got:cdecl(common_closure_bridge_handler)
+ldr TMP_REG_0, [TMP_REG_0, :got_lo12:cdecl(common_closure_bridge_handler)]
 #endif
 blr TMP_REG_0
 
