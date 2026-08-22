@@ -18,7 +18,7 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 using namespace lsplant;
-using hooks::g_config;
+using namespace hooks;
 
 // Global hooks
 static Hook g_checkDowngradeHook;
@@ -92,8 +92,8 @@ static void onDoesSignatureMatchForPermissions(JNIEnv *env, jobject thisObject, 
 
     // Check if same package for overlay install
     if (g_config.use_previous_signatures) {
-        jstring pkgName1 = (jstring)args[0];
-        jobject pkg2 = args[1];
+        jstring pkgName1 = (jstring)env->GetObjectArrayElement(args, 0);
+        jobject pkg2 = env->GetObjectArrayElement(args, 1);
 
         if (pkgName1 && pkg2) {
             const char *name1 = env->GetStringUTFChars(pkgName1, nullptr);

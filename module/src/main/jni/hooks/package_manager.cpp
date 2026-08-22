@@ -17,7 +17,7 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 using namespace lsplant;
-using hooks::g_config;
+using namespace hooks;
 
 // Global hooks
 static Hook g_installPackageHook;

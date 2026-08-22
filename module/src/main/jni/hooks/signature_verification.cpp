@@ -18,7 +18,7 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 using namespace lsplant;
-using hooks::g_config;
+using namespace hooks;
 
 // Global hooks
 static Hook g_verifyV1SignatureHook;
@@ -32,7 +32,9 @@ static Hook g_verifyV3Hook;
 static Hook g_verifyV4Hook;
 
 // Helper: Create a fake SigningDetails with a dummy signature
-static jobject createFakeSigningDetails(JNIEnv *env, int api_level) {
+// Currently unused (post-hooks cannot replace return values);
+// kept for a future pre-hook implementation.
+[[maybe_unused]] static jobject createFakeSigningDetails(JNIEnv *env, int api_level) {
     // Find Signature class
     jclass signatureClass = env->FindClass("android/content/pm/Signature");
     if (!signatureClass) {
@@ -114,10 +116,8 @@ static void onVerifyV1Signature(JNIEnv *env, jobject thisObject, jobjectArray ar
 
     // Check if original threw an exception
     if (env->ExceptionCheck()) {
-        LOGW("verifyV1Signature threw exception, returning fake SigningDetails");
+        LOGW("verifyV1Signature threw exception, clearing");
         env->ExceptionClear();
-
-        jobject fake = createFakeSigningDetails(env, api_level);
         // Note: LSPlant post-hook can't easily replace return value
         // This would need a pre-hook approach
     }
