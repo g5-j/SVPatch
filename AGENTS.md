@@ -111,6 +111,7 @@ Edit `/data/adb/modules/svpatch/config.json` and reboot:
 - **Gradle not used for native builds:** The `build.gradle.kts` files exist but native compilation is handled by `build.py` + CMake directly
 - **Module ZIP packaging:** Must include `META-INF/com/google/android/{update-binary,updater-script}` (official `module_installer.sh` + `#MAGISK`), `module.prop`, `customize.sh`, `config.json`, `service.sh` at zip root, `scripts/`, `webroot/`, and **flat** `zygisk/<abi>.so` files (official Zygisk layout — NOT `zygisk/<abi>/libSVPatch.so`). CMake must emit `libSVPatch.so` (`PREFIX "lib"`); build.py renames to `<abi>.so`. Never ship a zip with missing ABIs — `build.py zip` fails on purpose
 - **ZYGISK_ENABLED check:** Value is `1` per Magisk docs, and it is absent during installation (set at boot) — customize.sh warns, never aborts
+- **Manager detection in customize.sh:** Only `$MAGISK_VER_CODE` exists on Magisk; KernelSU/SukiSU set `$KSU` and APatch sets `$APATCH`. Never do numeric comparisons against `$MAGISK_VER_CODE` unguarded — `[ "" -lt 27000 ]` fails on KernelSU and aborts installation. Enforce version checks only when `$MAGISK_VER_CODE` is non-empty
 
 ## File Locations
 

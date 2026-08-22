@@ -13,10 +13,23 @@ ui_print "  Pure Zygisk Signature Bypass"
 ui_print "*******************************"
 ui_print " "
 
-# Check Magisk version
-if [ "$MAGISK_VER_CODE" -lt 27000 ]; then
-    ui_print "! Magisk v27.0+ is required"
-    abort "! Please update Magisk"
+# Detect root manager; enforce Magisk version only under Magisk.
+# KernelSU/SukiSU set $KSU, APatch sets $APATCH, neither has $MAGISK_VER_CODE.
+if [ -n "$KSU" ]; then
+    ui_print "- KernelSU/SukiSU detected"
+    ui_print "! Needs a Zygisk implementation:"
+    ui_print "!   SukiSU built-in Zygisk, or install Zygisk Next"
+elif [ -n "$APATCH" ]; then
+    ui_print "- APatch detected"
+    ui_print "! Needs built-in Zygisk support or Zygisk Next module"
+elif [ -n "$MAGISK_VER_CODE" ]; then
+    if [ "$MAGISK_VER_CODE" -lt 27000 ]; then
+        ui_print "! Magisk v27.0+ is required"
+        abort "! Please update Magisk"
+    fi
+    ui_print "- Magisk v$MAGISK_VER_CODE detected"
+else
+    ui_print "! Unknown root manager, continuing anyway"
 fi
 
 # Check Zygisk
@@ -25,8 +38,9 @@ fi
 if [ "$ZYGISK_ENABLED" = "1" ]; then
     ui_print "- Zygisk detected"
 else
-    ui_print "! WARNING: Zygisk does not appear to be enabled"
-    ui_print "! Enable Zygisk in Magisk settings if the module does not work"
+    ui_print "! NOTE: Zygisk state unknown at install time (set at boot)"
+    ui_print "! If the module has no effect, ensure Zygisk is active:"
+    ui_print "!   Magisk settings / SukiSU switch / Zygisk Next module"
 fi
 
 ui_print "- Installing $MODNAME..."
