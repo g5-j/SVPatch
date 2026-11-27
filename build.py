@@ -81,6 +81,7 @@ def build_abi(abi, ndk_path, clean=False):
         f"-DANDROID_ABI={abi}",
         "-DANDROID_PLATFORM=android-26",
         "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
         str(JNI_DIR)
     ]
 
