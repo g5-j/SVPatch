@@ -26,18 +26,22 @@ jobs:
       - name: Setup Android SDK & NDK
         uses: android-actions/setup-android@v3
         with:
-          ndk-version: r26c
-          cache-ndk: true
+          packages: platform-tools ndk;26.3.11579264
 
-      - name: Print NDK path
+      - name: Configure NDK environment
         run: |
-          echo "ANDROID_NDK_ROOT=$ANDROID_NDK_ROOT"
-          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
-          ls -la "$ANDROID_NDK_ROOT" || true
+          NDK_PATH="$ANDROID_HOME/ndk/26.3.11579264"
+          if [ ! -d "$NDK_PATH" ]; then
+            echo "::error::Android NDK not found at $NDK_PATH"
+            exit 1
+          fi
+          echo "ANDROID_NDK_ROOT=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "NDK_PATH=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "Using Android NDK: $NDK_PATH"
+          ls -la "$NDK_PATH"
 
       - name: Build for ${{ matrix.abi }}
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_ROOT }}
         run: |
           python3 build.py build -a ${{ matrix.abi }}
 
